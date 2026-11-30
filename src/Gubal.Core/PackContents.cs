@@ -1,3 +1,4 @@
+using System.Text;
 using Loc = GubalLibrary.CoreLanguage;
 
 namespace GubalLibrary;
@@ -246,7 +247,16 @@ internal sealed class PackContents
         || path.StartsWith("ui/icon/127000/"u8) || path.StartsWith("ui/icon/128000/"u8)
         || path.StartsWith("ui/icon/129000/"u8) || path.StartsWith("ui/icon/180000/"u8)
         || path.StartsWith("ui/icon/181000/"u8)
-        || (path.StartsWith("ui/uld/moviesubtitle_"u8) && path.EndsWith(".tex"u8));
+        || IsMovieSubtitleTexture(path);
+
+    private static bool IsMovieSubtitleTexture(ReadOnlySpan<byte> path)
+    {
+        var prefix = "ui/uld/moviesubtitle_"u8;
+        var suffix = ".tex"u8;
+        return path.Length > prefix.Length + suffix.Length
+            && Ascii.EqualsIgnoreCase(path[..prefix.Length], prefix)
+            && Ascii.EqualsIgnoreCase(path[^suffix.Length..], suffix);
+    }
 
     public IReadOnlyList<PackPage> ServableScreenImages(ICollection<string> disabledSheets) =>
         disabledSheets.Contains("addon") ? [] : this.screenImages;

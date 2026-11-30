@@ -78,10 +78,11 @@ internal sealed unsafe class SqPackProbe : IDisposable
             {
                 var path = descriptor->ResourceHandle->FileName.ToString();
 
-                // Excel pages and interface fonts: the two things a pack can serve. Models and
-                // sound are most of the reads, and not this project's business.
+                // Include movie subtitle assets to identify requests that did not use the pack.
                 var page = path.EndsWith(".exd", StringComparison.OrdinalIgnoreCase);
-                if (page || path.StartsWith(PackContents.FontPrefix, StringComparison.OrdinalIgnoreCase))
+                var movieSubtitle = path.StartsWith("ui/uld/moviesubtitle_", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("ui/icon/125000/", StringComparison.OrdinalIgnoreCase);
+                if (page || movieSubtitle || path.StartsWith(PackContents.FontPrefix, StringComparison.OrdinalIgnoreCase))
                 {
                     if (page)
                     {
