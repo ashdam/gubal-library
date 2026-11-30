@@ -54,7 +54,8 @@ internal sealed partial class ConfigWindow
     private IFramework? previewFramework;
 
     private sealed record BannerPreview(int Id, string Name,
-        string RelativePath = "", string OriginalName = "", PreviewScene? NativeScene = null, bool HasTranslation = false);
+        string RelativePath = "", string OriginalName = "", PreviewScene? NativeScene = null, bool HasTranslation = false,
+        bool KeepsOriginal = false);
 
     private sealed record PreviewScene(uint CutScreenImageId = 0, uint ScreenImageId = 0, int Streak = 0, int ManeuverStreak = 0, uint TerritoryId = 0, uint CompanyId = 0, uint ImageId = 0, int DisplayType = 0, uint LocationImageId = 0, uint SourceTitleId = 0, int Mode = 0, int Index = 0, int[]? Images = null, int[]? RequestImages = null, bool KtgCountdown = false, NativeLayout? Layout = null, int StreakVariant = 0, int SoundEffect = -1);
     private sealed record SceneTexture(nint Asset, AtkTexture Texture, nint Metadata);
@@ -188,7 +189,8 @@ internal sealed partial class ConfigWindow
                     }
                     rows.Add(new(id, translated ? string.IsNullOrWhiteSpace(translation) ? "Uncataloged text" : translation : "N/A",
                         RelativePath: relative, OriginalName: original,
-                        NativeScene: scene, HasTranslation: translated));
+                        NativeScene: scene, HasTranslation: translated,
+                        KeepsOriginal: !translated && original.Length > 0 && translation == original));
                 }
                 return rows.OrderBy(row => row.Id).ToArray();
             }, token);
@@ -526,6 +528,16 @@ internal sealed partial class ConfigWindow
                 this.previewRequested = true;
             }
             ImGui.TableNextColumn();
+            if (row.KeepsOriginal)
+            {
+                if (PluginUi.Selectable($"Original retained##retained{row.Id}", this.previewId == row.Id && this.previewOriginal, Vector2.Zero))
+                {
+                    this.previewId = row.Id;
+                    this.previewOriginal = true;
+                    this.previewRequested = true;
+                }
+                continue;
+            }
             if (!row.HasTranslation)
             {
                 ImGui.TextUnformatted("N/A");
