@@ -1,6 +1,7 @@
 using System.Numerics;
 using CheapLoc;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using TextureResourceHandle = FFXIVClientStructs.FFXIV.Client.System.Resource.Handle.TextureResourceHandle;
@@ -154,11 +155,10 @@ internal sealed partial class ConfigWindow
                     foreach (var row in labels.RootElement.EnumerateArray())
                     {
                         var key = row.GetProperty("gameKey").GetString()!;
-                        if (!key.EndsWith(".tex#text", StringComparison.Ordinal)
-                            || !int.TryParse(Path.GetFileName(key[..^9]), out var id)
-                            || key != $"ui/icon/{id / 1000 * 1000:D6}/en/{id}.tex#text")
+                        if (!TryBannerTextureId(key, out var id))
                             throw new InvalidDataException($"Invalid banner key: {key}");
                         if (!names.TryAdd(id, new(id, row.GetProperty("target").GetString() ?? "",
+                                RelativePath: key[..^5],
                                 OriginalName: row.GetProperty("en").GetString() ?? "")))
                             throw new InvalidDataException($"Duplicate banner key: {key}");
                     }
@@ -173,22 +173,20 @@ internal sealed partial class ConfigWindow
             this.previewCatalogLoad = Task.Run(() =>
             {
                 var rows = new List<BannerPreview>();
-                foreach (var id in names.Keys.Order())
+                foreach (var label in names.Values.OrderBy(row => row.Id))
                 {
                     token.ThrowIfCancellationRequested();
-                    var relative = $"ui/icon/{id / 1000 * 1000:D6}/en/{id}.tex";
-                    var translated = File.Exists(Path.Combine(pack, relative));
-                    var label = names.GetValueOrDefault(id);
-                    var scene = scenes.GetValueOrDefault(id);
-                    var original = label?.OriginalName ?? "";
-                    var translation = label?.Name ?? "";
+                    var translated = File.Exists(Path.Combine(pack, label.RelativePath));
+                    var scene = scenes.GetValueOrDefault(label.Id);
+                    var original = label.OriginalName;
+                    var translation = label.Name;
                     if (scene?.Layout?.Counter is { } counter)
                     {
                         original = FormatCounterCaption(original, counter.Value);
                         translation = FormatCounterCaption(translation, counter.Value);
                     }
-                    rows.Add(new(id, translated ? string.IsNullOrWhiteSpace(translation) ? "Uncataloged text" : translation : "N/A",
-                        RelativePath: relative, OriginalName: original,
+                    rows.Add(new(label.Id, translated ? string.IsNullOrWhiteSpace(translation) ? "Uncataloged text" : translation : "N/A",
+                        RelativePath: label.RelativePath, OriginalName: original,
                         NativeScene: scene, HasTranslation: translated,
                         KeepsOriginal: !translated && original.Length > 0 && translation == original));
                 }
@@ -200,6 +198,17 @@ internal sealed partial class ConfigWindow
         {
             this.previewCatalogError = error.Message;
         }
+    }
+
+    private static bool TryBannerTextureId(string key, out int id)
+    {
+        id = 0;
+        if (key.EndsWith(".tex#text", StringComparison.Ordinal)
+            && int.TryParse(Path.GetFileName(key[..^9]), out id)
+            && key == $"ui/icon/{id / 1000 * 1000:D6}/en/{id}.tex#text") return true;
+
+        var movie = Regex.Match(key, @"^ui/uld/moviesubtitle_(?:opening|voyage|trailer)_(125[0-9]{3})_en\.tex#text$");
+        return movie.Success && int.TryParse(movie.Groups[1].Value, out id);
     }
 
     private static string FormatCounterCaption(string caption, int value)
@@ -232,12 +241,13 @@ internal sealed partial class ConfigWindow
         this.previewCatalogError = null;
         this.previewCancellation = new CancellationTokenSource();
         this.previewScene = scene;
-        this.previewSceneTextures = this.LoadSceneTextures(scene, this.previewOriginal, this.previewCancellation.Token);
+        var paths = this.previewBanners.ToDictionary(banner => banner.Id, banner => banner.RelativePath);
+        this.previewSceneTextures = this.LoadSceneTextures(scene, paths, this.previewOriginal, this.previewCancellation.Token);
         this.previewNeedsShow = true;
     }
 
     private async Task<Dictionary<int, IDalamudTextureWrap>> LoadSceneTextures(
-        PreviewScene scene, bool original, CancellationToken token)
+        PreviewScene scene, IReadOnlyDictionary<int, string> paths, bool original, CancellationToken token)
     {
         var result = new Dictionary<int, IDalamudTextureWrap>();
         try
@@ -245,7 +255,8 @@ internal sealed partial class ConfigWindow
             foreach (var id in SceneImages(scene))
             foreach (var scale in new[] { 1, 2 })
             {
-                var relative = $"ui/icon/{id / 1000 * 1000:D6}/en/{id}{(scale == 2 ? "_hr1" : "")}.tex";
+                var normal = paths.GetValueOrDefault(id) ?? $"ui/icon/{id / 1000 * 1000:D6}/en/{id}.tex";
+                var relative = scale == 2 ? normal[..^4] + "_hr1.tex" : normal;
                 var native = await Task.Run(() => this.previewData!.GetFile<TexFile>(relative), token)
                     ?? throw new FileNotFoundException("Native scene texture not found.", relative);
                 var translated = Path.Combine(this.config.LanguagePackPath, relative);
