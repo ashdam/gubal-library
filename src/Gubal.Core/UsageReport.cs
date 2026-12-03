@@ -33,11 +33,13 @@ internal sealed record UsageSnapshot(string? Pack, string? PackVersion, string S
 internal sealed record UsageReport(int SchemaVersion, Guid InstallationId, long Sequence,
     string GubalVersion, string? Pack, string? PackVersion, string Status,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Client = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UsageError[]? Errors = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UsageError[]? Errors = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GameVersion = null)
 {
     public static UsageReport Create(Guid installationId, long sequence, string gubalVersion,
-        UsageSnapshot snapshot, string? client = null) => new(client is null ? 1 : 2, installationId, sequence, gubalVersion,
-            snapshot.Pack, snapshot.PackVersion, snapshot.Status, client);
+        UsageSnapshot snapshot, string? client = null, string? gameVersion = null) =>
+        new(client is null ? 1 : 2, installationId, sequence, gubalVersion,
+            snapshot.Pack, snapshot.PackVersion, snapshot.Status, client, GameVersion: gameVersion);
 }
 
 internal static class UsageReporter
@@ -96,11 +98,11 @@ internal static class UsageReporter
     }
 }
 
-internal sealed class UsageOutbox(string directory)
+internal sealed class UsageOutbox(string directory, Func<string?>? gameVersion = null)
 {
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim writing = new(1, 1);
-    public UsageErrorQueue Errors { get; } = new(Path.Combine(directory, "errors"));
+    public UsageErrorQueue Errors { get; } = new(Path.Combine(directory, "errors"), gameVersion);
 
     public async Task EnqueueAsync(UsageReport report, bool deferred = false)
     {

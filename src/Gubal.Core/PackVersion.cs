@@ -1,9 +1,24 @@
+using System.Text.RegularExpressions;
 using Loc = GubalLibrary.CoreLanguage;
 
 namespace GubalLibrary;
 
 internal static class PackVersion
 {
+    public static string? ReadForReporting(Func<string?>? read)
+    {
+        try
+        {
+            var value = read?.Invoke();
+            return value is { Length: 20 } && Regex.IsMatch(value, @"\A[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}\.[0-9]{4}\z")
+                ? value : null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public static string? Error(string? builtFor, string? running)
     {
         if (string.IsNullOrWhiteSpace(builtFor) || string.IsNullOrWhiteSpace(running))

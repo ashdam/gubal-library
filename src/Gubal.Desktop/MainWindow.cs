@@ -6,7 +6,7 @@ namespace GubalDesktop;
 
 internal sealed partial class MainWindow : Form
 {
-    private readonly DesktopStore store = new();
+    private readonly DesktopStore store;
     private readonly DesktopUsage usage;
     private readonly InstallationFooter installationFooter;
     private DesktopSettings settings = new();
@@ -44,7 +44,8 @@ internal sealed partial class MainWindow : Form
 
     public MainWindow()
     {
-        usage = new DesktopUsage(store);
+        store = new(GameVersion);
+        usage = new DesktopUsage(store, GameVersion);
         var version = typeof(MainWindow).Assembly.GetName().Version;
         Text = $"Gubal Library ({version}) · Desktop · Preview / Alpha";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -456,6 +457,7 @@ internal sealed partial class MainWindow : Form
 
     private string? GameVersion()
     {
+        if (string.IsNullOrWhiteSpace(settings.GameFolder)) return null;
         var file = Path.Combine(settings.GameFolder, "game", "ffxivgame.ver");
         return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
     }
@@ -530,7 +532,11 @@ internal sealed partial class MainWindow : Form
 
     private InstallationFooter CreateInstallationFooter()
     {
-        var footer = new InstallationFooter { Font = Font, BackColor = background };
+        var footer = new InstallationFooter(() =>
+        {
+            try { Process.Start(new ProcessStartInfo(KnownPacks.ProjectDiscord) { UseShellExecute = true }); }
+            catch (Exception error) { ShowError(error); }
+        }) { Font = Font, BackColor = background };
         footer.SetFolder(settings.GameFolder);
         return footer;
     }

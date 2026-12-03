@@ -17,6 +17,7 @@ internal sealed record Settings(string GameExecutable, string Launcher, string P
 public static unsafe class Entry
 {
     private static readonly object LogGate = new();
+    private static string? observedGameVersion;
     private static string logPath = "";
     private static UsageErrorQueue? errors;
     private static Dictionary<string, string> pages = new(StringComparer.OrdinalIgnoreCase);
@@ -103,7 +104,8 @@ public static unsafe class Entry
     {
         logPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "runtime.log");
         errors ??= new UsageErrorQueue(Path.Combine(Path.GetDirectoryName(settingsPath)!,
-            UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending", "errors"));
+            UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending", "errors"), () => observedGameVersion);
+        observedGameVersion = null;
         Loc.SetupWithFallbacks();
         var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(settingsPath))
             ?? throw new InvalidDataException("Invalid settings.");
@@ -112,6 +114,7 @@ public static unsafe class Entry
         if (settings.Scope is not ("lobby-addon" or "all-text" or "all-resources"))
             throw new InvalidDataException("Scope must be lobby-addon, all-text or all-resources.");
         var gameVersion = File.ReadAllText(Path.Combine(Path.GetDirectoryName(settings.GameExecutable)!, "ffxivgame.ver")).Trim();
+        observedGameVersion = gameVersion;
         if (string.IsNullOrWhiteSpace(gameVersion) || gameVersion != settings.ExpectedGameVersion)
             throw new InvalidDataException("The game changed during startup. Start it again from Gubal Desktop.");
         NativeCompatibility.Check(settings.GameExecutable, includeAssets: false);

@@ -53,7 +53,7 @@ internal sealed partial class ConfigWindow
                 if (ImGui.GetContentRegionAvail().Y > footer)
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ImGui.GetContentRegionAvail().Y - footer);
                 this.DrawSidebarLink("##discord", "Discord", null,
-                    "https://discord.gg/apHuP7Df2u",
+                    KnownPacks.ProjectDiscord,
                     Loc.Localize("Library.DiscordHint", "Select your language in #language-selection to access the channels in your language."));
                 this.DrawSidebarLink("##projectSite", projectLabel, FontAwesomeIcon.ExternalLinkAlt,
                     "https://eorzealocalized.com/", "https://eorzealocalized.com/");

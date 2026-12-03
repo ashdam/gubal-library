@@ -43,6 +43,7 @@ internal static class KnownPacks
     public const string Discussions = "https://github.com/ashdam/gubal-library/discussions";
 
     public const string ProjectContactEmail = "mini@eorzealocalized.com";
+    public const string ProjectDiscord = "https://discord.gg/apHuP7Df2u";
 
     public static readonly (string Language, string Email)[] ReviewerContacts =
     [

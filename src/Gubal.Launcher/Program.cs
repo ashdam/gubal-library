@@ -23,13 +23,14 @@ internal static unsafe class Program
 
     private static int Main(string[] args)
     {
+        string? observedGameVersion = null;
         try
         {
             if (args.Length != 3 || args[0] is not ("--launch" or "--check-host"))
                 throw new ArgumentException("Use --launch or --check-host, followed by settings.json and the runtime output directory.");
             var settingsPath = Path.GetFullPath(args[1]);
             errors = new UsageErrorQueue(Path.Combine(Path.GetDirectoryName(settingsPath)!,
-                UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending", "errors"));
+                UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending", "errors"), () => observedGameVersion);
             var runtime = Path.GetFullPath(args[2]);
             log = Path.Combine(Path.GetDirectoryName(settingsPath)!, "launcher.log");
             var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(settingsPath))
@@ -59,6 +60,7 @@ internal static unsafe class Program
                 return validation.ExitCode;
             }
             var version = File.ReadAllText(Path.Combine(Path.GetDirectoryName(settings.GameExecutable)!, "ffxivgame.ver")).Trim();
+            observedGameVersion = version;
             if (string.IsNullOrWhiteSpace(version) || version != settings.ExpectedGameVersion)
                 throw new InvalidDataException("The game changed during startup. Start it again from Gubal Desktop.");
             foreach (var name in new[] { "ffxiv_dx11", "ffxivboot64", "ffxivlauncher64", "XIVLauncher" })

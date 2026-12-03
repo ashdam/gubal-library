@@ -15,10 +15,10 @@ internal sealed class DesktopStore : IPackInstallLog
     public string Root { get; } = AppContext.GetData("Gubal.Desktop.DataDirectory") as string
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GubalDesktop");
     public UsageOutbox Outbox { get; }
-    public DesktopStore()
+    public DesktopStore(Func<string?> gameVersion)
     {
         Directory.CreateDirectory(Root);
-        Outbox = new(Path.Combine(Root, UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending"));
+        Outbox = new(Path.Combine(Root, UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending"), gameVersion);
     }
     public DesktopSettings Read() => File.Exists(Path.Combine(Root, "settings.json"))
         ? JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(Path.Combine(Root, "settings.json"))) ?? new()

@@ -1,21 +1,25 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace GubalLibrary;
 
 internal sealed record UsageError(Guid Id, DateTimeOffset OccurredAt, string GubalVersion,
-    string Stage, string Code, string Message, string? ExceptionType, int? HResult, int? ExitCode);
+    string Stage, string Code, string Message, string? ExceptionType, int? HResult, int? ExitCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GameVersion = null);
 
 internal sealed class UsageErrorQueue
 {
     private readonly string directory;
+    private readonly Func<string?>? gameVersion;
     private string[] previous = [];
     private readonly HashSet<string> captured = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
-    public UsageErrorQueue(string directory)
+    public UsageErrorQueue(string directory, Func<string?>? gameVersion = null)
     {
         this.directory = directory;
+        this.gameVersion = gameVersion;
         BeginSession();
     }
 
@@ -31,7 +35,8 @@ internal sealed class UsageErrorQueue
         var cause = exception?.GetBaseException();
         var detail = Clean(FileOperationDiagnostics.Describe(exception)
             + message + (cause is null ? "" : " " + cause.Message));
-        var fingerprint = $"{stage}|{code}|{detail}|{cause?.GetType().FullName}|{cause?.HResult}|{exitCode}";
+        var observedVersion = PackVersion.ReadForReporting(gameVersion);
+        var fingerprint = $"{stage}|{code}|{detail}|{cause?.GetType().FullName}|{cause?.HResult}|{exitCode}|{observedVersion}";
         lock (gate)
         {
             if (!captured.Add(fingerprint)) return;
@@ -40,7 +45,7 @@ internal sealed class UsageErrorQueue
                 Directory.CreateDirectory(directory);
                 var error = new UsageError(Guid.NewGuid(), DateTimeOffset.UtcNow,
                     typeof(UsageError).Assembly.GetName().Version!.ToString(), stage, code, detail,
-                    cause?.GetType().FullName, cause?.HResult, exitCode);
+                    cause?.GetType().FullName, cause?.HResult, exitCode, observedVersion);
                 var path = Path.Combine(directory, error.Id + ".json");
                 File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(error));
                 File.Move(path + ".tmp", path);

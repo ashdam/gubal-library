@@ -4,7 +4,7 @@ using GubalLibrary;
 
 namespace GubalDesktop;
 
-internal sealed class DesktopUsage(DesktopStore store) : IDisposable
+internal sealed class DesktopUsage(DesktopStore store, Func<string?> gameVersion) : IDisposable
 {
     private readonly CancellationTokenSource cancellation = new();
     private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false });
@@ -24,7 +24,8 @@ internal sealed class DesktopUsage(DesktopStore store) : IDisposable
             File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(identity));
             File.Move(path + ".tmp", path, overwrite: true);
             var report = UsageReport.Create(identity.InstallationId, identity.Sequence,
-                typeof(DesktopUsage).Assembly.GetName().Version!.ToString(), snapshot, "desktop");
+                typeof(DesktopUsage).Assembly.GetName().Version!.ToString(), snapshot, "desktop",
+                PackVersion.ReadForReporting(gameVersion));
             await outbox.EnqueueAsync(report, deferred: !send);
             if (send) Flush();
         }
