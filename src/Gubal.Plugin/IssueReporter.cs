@@ -17,6 +17,7 @@ internal sealed class IssueReporter : IDisposable
     private readonly Configuration config;
     private readonly Func<IssueReport?> createReport;
     private readonly Func<string?> tracker;
+    private readonly bool trackerMismatch;
     private readonly Func<string> playerName;
     private readonly ReportCaptureEditor editor;
     private readonly IssueReportClient client;
@@ -52,12 +53,14 @@ internal sealed class IssueReporter : IDisposable
     private bool StorageBusy => this.deleteTask is not null || this.archiveTask is not null || this.clearHistoryTask is not null;
 
     public IssueReporter(Configuration config, PluginUi ui, Func<IssueReport?> createReport,
-        Func<string?> tracker, Func<string> playerName, ITextureProvider textures, ITextureReadbackProvider readback, IPluginLog log, string folder)
+        Func<string?> tracker, Func<string> playerName, ITextureProvider textures, ITextureReadbackProvider readback,
+        IPluginLog log, string folder, bool trackerMismatch)
     {
         this.config = config;
         this.ui = ui;
         this.createReport = createReport;
         this.tracker = tracker;
+        this.trackerMismatch = trackerMismatch;
         this.playerName = playerName;
         this.editor = new ReportCaptureEditor(config, ui, textures, readback,
             () => this.captureRequested = true, () => this.OpenTab?.Invoke(), this.ImageChanged, this.CaptureError);
@@ -217,7 +220,7 @@ internal sealed class IssueReporter : IDisposable
             return;
         }
         var locked = this.StorageBusy || this.draft.Submitted || this.sendTask is not null || this.editor.Busy;
-        if (!this.draft.CanSubmit)
+        if (!this.CanSubmitDraft)
         {
             ImGui.TextWrapped(T("CaptureOnly", "You can capture and save a draft. Sending requires an active language pack with a supported issue tracker."));
             if (this.tracker() is { } url && this.Button(T("Tracker", "Open the language pack issue tracker"))) Util.OpenLink(url);
@@ -278,13 +281,15 @@ internal sealed class IssueReporter : IDisposable
         var report = this.draft!;
         var busy = this.StorageBusy || this.sendTask is not null || this.editor.Busy;
         var archiveNeeded = report.Receipt is { Status: "created", IssueUrl: not null };
+        var showAction = archiveNeeded || this.lastSent is not null || this.CanSubmitDraft;
         var action = archiveNeeded ? T("SaveHistory", "Save report history")
             : this.lastSent is not null ? T("OpenIssue", "Open issue")
             : report.Submitted ? T("Retry", "Send again") : T("Send", "Send report");
         var discard = T("Discard", "Discard / new report");
         FontAwesomeIcon? actionIcon = !archiveNeeded && this.lastSent is null ? FontAwesomeIcon.PaperPlane : null;
-        var buttonsWidth = this.ui.MeasureActionButton(discard, false).X
-            + this.ui.MeasureActionButton(action, false, icon: actionIcon).X + ImGui.GetStyle().ItemSpacing.X;
+        var buttonsWidth = this.ui.MeasureActionButton(discard, false).X;
+        if (showAction)
+            buttonsWidth += this.ui.MeasureActionButton(action, false, icon: actionIcon).X + ImGui.GetStyle().ItemSpacing.X;
         using (var table = ImRaii.Table("##reportActions", 2, ImGuiTableFlags.SizingStretchProp))
         {
             if (table)
@@ -297,10 +302,11 @@ internal sealed class IssueReporter : IDisposable
                 using (ImRaii.Disabled(busy))
                 {
                     if (this.Button(discard)) ImGui.OpenPopup("###DiscardIssueReport");
-                    ImGui.SameLine();
-                    var valid = archiveNeeded || this.lastSent is not null || this.CanSend;
-                    using (ImRaii.Disabled(!valid))
+                    if (showAction)
                     {
+                        ImGui.SameLine();
+                        var valid = archiveNeeded || this.lastSent is not null || this.CanSend;
+                        using var disabled = ImRaii.Disabled(!valid);
                         if (this.Button(action, true, icon: actionIcon))
                         {
                             if (archiveNeeded) this.ArchiveConfirmedReport();
@@ -343,7 +349,7 @@ internal sealed class IssueReporter : IDisposable
                     : T("Unconfirmed", "Delivery is not confirmed. Retry the same report to check or send it safely."));
             ImGui.TextWrapped(report.Report.Id.ToString());
         }
-        if (!busy && !report.Submitted && this.lastSent is null && this.errorKey is null
+        if (this.CanSubmitDraft && !busy && !report.Submitted && this.lastSent is null && this.errorKey is null
             && (report.Report.Image is not { Length: > 0 } || string.IsNullOrWhiteSpace(this.comment)))
             ImGui.TextWrapped(T("RequiredHint", "Add a screenshot and describe the issue to send a report."));
         if (report.Submitted && report.Receipt?.Status != "created")
@@ -513,7 +519,9 @@ internal sealed class IssueReporter : IDisposable
     private bool FieldsWithinLimits => this.comment.Length <= IssueReport.MaxCommentLength
         && (!this.includeAlias || this.alias.Length <= IssueReport.MaxAliasLength);
 
-    private bool CanSend => this.draft is { CanSubmit: true } report
+    private bool CanSubmitDraft => this.draft is { CanSubmit: true } report && (report.Submitted || !this.trackerMismatch);
+
+    private bool CanSend => this.CanSubmitDraft && this.draft is { } report
         && (report.Submitted || (report.Report.Image is { Length: > 0 }
             && !string.IsNullOrWhiteSpace(this.comment) && this.FieldsWithinLimits));
 

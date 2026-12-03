@@ -94,7 +94,7 @@ public sealed class Plugin : IDalamudPlugin
         IPluginLog log)
     {
         this.usageOutbox = new UsageOutbox(Path.Combine(pluginInterface.GetPluginConfigDirectory(),
-            UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending"));
+            UsageReporter.Endpoint.IsLoopback ? "usage-pending-local" : "usage-pending"), ExdRedirector.RunningGameVersion);
         log = new ReportingLog(log, this.usageOutbox.Errors);
         Language.Apply(pluginInterface.UiLanguage, log);
 
@@ -203,11 +203,12 @@ public sealed class Plugin : IDalamudPlugin
             this.sessionPackPath = this.config.LanguagePackPath;
             var sessionManifest = this.redirector?.Manifest;
             var sessionPack = KnownPacks.ForCode(sessionManifest?.Language);
+            var trackerMismatch = sessionManifest?.IssuesUrl is { } issuesUrl && sessionPack is { } knownPack
+                && !string.Equals(issuesUrl, knownPack.Issues, StringComparison.OrdinalIgnoreCase);
             this.ui = new PluginUi(pluginInterface, log);
             this.issueReporter = new IssueReporter(this.config, this.ui, () =>
             {
-                if (sessionManifest is null || sessionPack is not { } pack
-                    || !string.Equals(sessionManifest.IssuesUrl ?? pack.Issues, pack.Issues, StringComparison.OrdinalIgnoreCase)) return null;
+                if (sessionManifest is null || sessionPack is not { } pack || trackerMismatch) return null;
                 if (this.config.UsageInstallationId == Guid.Empty)
                 {
                     this.config.UsageInstallationId = Guid.NewGuid();
@@ -219,7 +220,7 @@ public sealed class Plugin : IDalamudPlugin
             }, () => sessionManifest?.IssuesUrl ?? this.InstalledManifest()?.IssuesUrl
                 ?? KnownPacks.ForCode(sessionManifest?.Language ?? this.InstalledManifest()?.Language)?.Issues,
                 () => playerState.IsLoaded ? playerState.CharacterName : string.Empty,
-                textures, readback, log, pluginInterface.GetPluginConfigDirectory());
+                textures, readback, log, pluginInterface.GetPluginConfigDirectory(), trackerMismatch);
 
             this.englishItemNames = new EnglishItemNames(this.config, data, gameGui,
                 addonLifecycle, framework, interop, contextMenu, log);
@@ -295,6 +296,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             var manifest = this.redirector?.Manifest ?? this.InstalledManifest();
+            var gameVersion = PackVersion.ReadForReporting(ExdRedirector.RunningGameVersion);
             var official = UsageSnapshot.OfficialPack(this.config.InstalledFrom,
                 string.Equals(this.config.LanguagePackPath, this.installer.InstalledPath,
                     StringComparison.OrdinalIgnoreCase),
@@ -302,14 +304,13 @@ public sealed class Plugin : IDalamudPlugin
             var snapshot = UsageSnapshot.Create(official, manifest?.TranslationVersion,
                 this.config.LanguagePackPath.Length > 0, manifest is not null,
                 this.config.ServeLanguagePack, this.redirector is not null,
-                manifest is not null && PackVersion.Error(manifest.GameVersion,
-                    ExdRedirector.RunningGameVersion()) is null);
+                manifest is not null && PackVersion.Error(manifest.GameVersion, gameVersion) is null);
             if (this.config.UsageInstallationId == Guid.Empty)
                 this.config.UsageInstallationId = Guid.NewGuid();
             this.config.UsageSequence = checked(this.config.UsageSequence + 1);
             this.SaveConfig(this.config);
             var report = UsageReport.Create(this.config.UsageInstallationId, this.config.UsageSequence,
-                this.pluginInterface.Manifest.AssemblyVersion.ToString(), snapshot);
+                this.pluginInterface.Manifest.AssemblyVersion.ToString(), snapshot, gameVersion: gameVersion);
             var cancel = this.usageCancellation.Token;
             var outbox = this.usageOutbox;
             // Capture the session before an install or a selection can change the configuration.

@@ -23,6 +23,7 @@
   "Library.DeveloperIntro": { "message": "Confronta le scritte originali e tradotte nel gioco." },
   "Library.Community": { "message": "Traduzioni della comunità" },
   "Library.ProjectSite": { "message": "Visita il progetto" },
+  "Library.DiscordHint": { "message": "Scegli la tua lingua in #language-selection per accedere ai canali nella tua lingua." },
   "Library.ActivePack": { "message": "Pacchetto attivo" },
   "Library.PackDetails": { "message": "Dettagli del pacchetto e revisori" },
   "Library.CheckUpdates": { "message": "Cerca aggiornamenti" },

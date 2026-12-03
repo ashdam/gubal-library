@@ -37,9 +37,8 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: "Fetch Dalamud"
-        run: |
-          curl --fail --location --retry 3 https://goatcorp.github.io/dalamud-distrib/latest.zip -o "$RUNNER_TEMP/dalamud.zip"
-          unzip -q "$RUNNER_TEMP/dalamud.zip" -d "$RUNNER_TEMP/dalamud"
+        id: dalamud
+        run: bash .github/scripts/fetch-dalamud.sh
       - name: "Build plugin"
         env:
           DALAMUD_HOME: ${{ runner.temp }}/dalamud
@@ -49,12 +48,13 @@ jobs:
           DALAMUD_HOME: ${{ runner.temp }}/dalamud
         run: dotnet build src/Gubal.Desktop/Gubal.Desktop.csproj -c Release -t:Package --nologo
       - name: "Check packages"
+        env:
+          DALAMUD_API_LEVEL: ${{ steps.dalamud.outputs.api-level }}
         run: |
           RELEASE_VERSION=$(dotnet msbuild src/Gubal.Plugin/GubalLibrary.csproj -getProperty:Version -p:Configuration=Release)
           manifest=bin/x64/Release/win-x64/GubalLibrary.json
           jq -e --arg version "$RELEASE_VERSION" '.InternalName == "GubalLibrary" and .AssemblyVersion == $version' "$manifest" >/dev/null
-          released=$(curl --fail --location --retry 3 https://goatcorp.github.io/dalamud-distrib/version | jq -r '.AssemblyVersion')
-          jq -e --argjson level "${released%%.*}" '.DalamudApiLevel == $level' "$manifest" >/dev/null
+          jq -e --argjson level "$DALAMUD_API_LEVEL" '.DalamudApiLevel == $level' "$manifest" >/dev/null
           plugin=bin/x64/Release/win-x64/GubalLibrary/latest.zip
           files=$(unzip -Z1 "$plugin")
           grep -Fxq Gubal.Core.dll <<< "$files"

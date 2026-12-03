@@ -47,10 +47,16 @@ internal sealed partial class ConfigWindow
             if (sidebar)
             {
                 foreach (var item in sections) this.DrawNavigationItem(item.Section, item.Icon, item.Label);
-                var footer = 56f * scale;
+                var projectLabel = Loc.Localize("Library.ProjectSite", "Visit the project");
+                var footer = this.SidebarLinkHeight("Discord") + this.SidebarLinkHeight(projectLabel)
+                    + ImGui.GetStyle().ItemSpacing.Y * 2;
                 if (ImGui.GetContentRegionAvail().Y > footer)
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ImGui.GetContentRegionAvail().Y - footer);
-                this.DrawProjectLink();
+                this.DrawSidebarLink("##discord", "Discord", null,
+                    KnownPacks.ProjectDiscord,
+                    Loc.Localize("Library.DiscordHint", "Select your language in #language-selection to access the channels in your language."));
+                this.DrawSidebarLink("##projectSite", projectLabel, FontAwesomeIcon.ExternalLinkAlt,
+                    "https://eorzealocalized.com/", "https://eorzealocalized.com/");
             }
         }
         ImGui.TableNextColumn();
@@ -129,28 +135,44 @@ internal sealed partial class ConfigWindow
         draw.AddLine(origin + new Vector2(arm, size / 2), origin + new Vector2(size - arm, size / 2), color, thickness);
     }
 
-    private void DrawProjectLink()
+    private float SidebarLinkHeight(string label)
+    {
+        using var font = this.ui.NavigationFont.Push();
+        var scale = ImGuiHelpers.GlobalScale;
+        var textWidth = Math.Max(1, ImGui.GetContentRegionAvail().X - 44f * scale);
+        return Math.Max(44f * scale, ImGui.CalcTextSize(label, false, textWidth).Y + 16f * scale);
+    }
+
+    private void DrawSidebarLink(string id, string label, FontAwesomeIcon? icon, string url, string tooltip)
     {
         using var font = this.ui.NavigationFont.Push();
         var scale = ImGuiHelpers.GlobalScale;
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
-        var label = Loc.Localize("Library.ProjectSite", "Visit the project");
         var textWidth = Math.Max(1, width - 44f * scale);
         var textSize = ImGui.CalcTextSize(label, false, textWidth);
         var height = Math.Max(44f * scale, textSize.Y + 16f * scale);
-        if (PluginUi.Selectable("##projectSite", false, new Vector2(width, height)))
-            Util.OpenLink("https://eorzealocalized.com/");
+        if (PluginUi.Selectable(id, false, new Vector2(width, height)))
+            Util.OpenLink(url);
         if (ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            SetTooltip("https://eorzealocalized.com/");
+            SetTooltip(tooltip);
         }
         var draw = ImGui.GetWindowDrawList();
         var color = ImGui.GetColorU32(Blue);
-        using (ImRaii.PushFont(UiBuilder.IconFont))
-            draw.AddText(start + new Vector2(10f * scale, (height - ImGui.GetFontSize()) / 2), color,
-                FontAwesomeIcon.ExternalLinkAlt.ToIconString());
+        if (icon is { } glyph)
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+                draw.AddText(start + new Vector2(10f * scale, (height - ImGui.GetFontSize()) / 2), color,
+                    glyph.ToIconString());
+        }
+        else if (this.textures.GetFromManifestResource(typeof(Plugin).Assembly, "GubalLibrary.images.links.discord.png")
+                     .TryGetWrap(out var discord, out _))
+        {
+            var origin = start + new Vector2(10f * scale, (height - 18f * scale) / 2);
+            draw.AddImage(discord.Handle, origin, origin + new Vector2(18f * scale), Vector2.Zero, Vector2.One, color);
+        }
         draw.AddText(ImGui.GetFont(), ImGui.GetFontSize(), start + new Vector2(36f * scale, (height - textSize.Y) / 2),
             color, label, textWidth);
     }
