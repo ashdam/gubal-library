@@ -23,6 +23,7 @@
   "Library.DeveloperIntro": { "message": "Compara los rótulos originales y traducidos dentro del juego." },
   "Library.Community": { "message": "Traducciones de la comunidad" },
   "Library.ProjectSite": { "message": "Visitar el proyecto" },
+  "Library.DiscordHint": { "message": "Escoge tu idioma en #language-selection para acceder a los canales de tu idioma." },
   "Library.ActivePack": { "message": "Pack activo" },
   "Library.PackDetails": { "message": "Datos del pack y revisores" },
   "Library.CheckUpdates": { "message": "Buscar actualizaciones" },

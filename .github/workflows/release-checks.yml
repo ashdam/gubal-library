@@ -131,9 +131,7 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: "Fetch Dalamud dependencies"
-        run: |
-          curl --fail --location --retry 3 https://goatcorp.github.io/dalamud-distrib/latest.zip -o "$RUNNER_TEMP/dalamud.zip"
-          unzip -q "$RUNNER_TEMP/dalamud.zip" -d "$RUNNER_TEMP/dalamud"
+        run: bash .github/scripts/fetch-dalamud.sh
       - name: "Run unit tests"
         env:
           DALAMUD_HOME: ${{ runner.temp }}/dalamud

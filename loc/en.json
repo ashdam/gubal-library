@@ -23,6 +23,7 @@
   "Library.DeveloperIntro": { "message": "Compare original and translated banners in the game." },
   "Library.Community": { "message": "Community translations" },
   "Library.ProjectSite": { "message": "Visit the project" },
+  "Library.DiscordHint": { "message": "Select your language in #language-selection to access the channels in your language." },
   "Library.ActivePack": { "message": "Active pack" },
   "Library.PackDetails": { "message": "Pack details & reviewers" },
   "Library.CheckUpdates": { "message": "Check for updates" },
