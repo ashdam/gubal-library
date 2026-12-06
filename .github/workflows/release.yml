@@ -20,6 +20,7 @@ jobs:
     needs: ["version"]
     if: needs.version.outputs.changed == 'true'
     uses: ./.github/workflows/release-checks.yml
+    secrets: inherit
     permissions:
       contents: read
 
