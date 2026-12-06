@@ -23,10 +23,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: "Create the English corpus read token"
+        id: "corpus-token"
+        uses: "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510" # v3.3.0
+        with:
+          client-id: "${{ vars.LOCALIZATION_READER_CLIENT_ID }}"
+          private-key: "${{ secrets.LOCALIZATION_READER_PRIVATE_KEY }}"
+          owner: "gubal-labs"
+          repositories: "ffxiv-corpus-en"
+          permission-contents: "read"
       - name: "Fetch localization tree"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ashdam/ffxiv-corpus-en
+          repository: gubal-labs/ffxiv-corpus-en
+          token: ${{ steps.corpus-token.outputs.token }}
           ref: main
           path: .cache/corpus-en
           sparse-checkout: config/sheet-category-tree.json
