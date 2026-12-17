@@ -12,7 +12,7 @@
   "Library.AvailableLanguages": { "message": "Available languages" },
   "Library.ChangePack": { "message": "Change language pack" },
   "Library.PreparePack": { "message": "Prepare {0} for the next game start?" },
-  "Library.CurrentSession": { "message": "The text in your current session will not change. Close the game fully and start it again to use the new settings." },
+  "Library.CurrentSession": { "message": "Remember to restart the game." },
   "Library.ConfirmPack": { "message": "Prepare for next start" },
   "Library.ChoosePack": { "message": "Choose your language pack for FINAL FANTASY XIV." },
   "Library.LocalizationIntro": { "message": "Choose what is translated and how extra information is shown." },
@@ -232,14 +232,6 @@
     "message": "RESTART THE GAME",
     "description": "ConfigWindow.DrawRestartBanner"
   },
-  "Setup.UseFolder": {
-    "message": "Use this folder",
-    "description": "ConfigWindow.DrawPackAction"
-  },
-  "Setup.UseFolderTip": {
-    "message": "Serves the folder in place. Press again after a rebuild.",
-    "description": "ConfigWindow.DrawPackAction"
-  },
   "Update.Move": {
     "message": "Reinstall from the new address",
     "description": "ConfigWindow.DrawPackAction"
@@ -457,5 +449,16 @@
   "Setup.Reviewer": { "message": "Reviewer" },
   "Setup.EnglishDescription": { "message": "Use the game's original English text." },
   "Setup.PendingPercent": { "message": "% pending" },
-  "Setup.LanguageEnglishTitle": { "message": "English" }
+  "Setup.LanguageEnglishTitle": { "message": "English" },
+  "Install.ChangeFolder": { "message": "Change pack folder" },
+  "Install.ChooseFolder": { "message": "Choose where to install the language pack" },
+  "Install.ChangeLocation": { "message": "Change folder" },
+  "Install.FreeSpace": { "message": "Free space" },
+  "Install.SpaceRequired": { "message": "Not enough disk space. Required: {0}." },
+  "Install.InvalidPath": { "message": "Choose an empty folder or an existing Gubal installation." },
+  "Install.LocalFolder": { "message": "Local pack folder" },
+  "Install.InvalidLocal": { "message": "Select a folder with a valid gubal-manifest.json file." },
+  "Install.NoPages": { "message": "This pack has no translation pages." },
+  "Install.ManagedPack": { "message": "This folder contains the installed language pack. Choose a local pack." },
+  "Install.Location": { "message": "Installation folder" }
 }

@@ -22,6 +22,9 @@ internal sealed class Configuration : IPluginConfiguration
     public string InstalledFrom { get; set; } = string.Empty;
 
     public string OwnPackFolder { get; set; } = string.Empty;
+    public string? PackStorageFolder { get; set; }
+    public string? PendingPackStorageFolder { get; set; }
+    public List<string> RetiredPackStorageFolders { get; set; } = [];
 
     // Apply the same page selection to the game and Dalamud.
     public bool ServeLanguagePack { get; set; }

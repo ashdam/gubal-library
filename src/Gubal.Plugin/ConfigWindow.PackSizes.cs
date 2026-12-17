@@ -11,6 +11,12 @@ internal sealed partial class ConfigWindow
 {
     private static readonly Vector4 DiskSpaceWarningColor = ThemeColor(0xff4040);
 
+    public override void OnOpen()
+    {
+        base.OnOpen();
+        this.operations.ResetStorage();
+    }
+
     private static (string Download, string Installed, float LabelWidth, float ValueWidth) PackSizeLabels(PackManifest? manifest = null)
     {
         var download = Loc.Localize("Setup.DownloadSize", "Download");

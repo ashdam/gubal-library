@@ -12,7 +12,7 @@
   "Library.AvailableLanguages": { "message": "Idiomas disponibles" },
   "Library.ChangePack": { "message": "Cambiar el pack de idioma" },
   "Library.PreparePack": { "message": "¿Quieres preparar {0} para el próximo inicio del juego?" },
-  "Library.CurrentSession": { "message": "El texto de la sesión actual no cambiará. Cierra el juego por completo y vuelve a abrirlo para usar la nueva configuración." },
+  "Library.CurrentSession": { "message": "Recuerda reiniciar el juego." },
   "Library.ConfirmPack": { "message": "Preparar para el próximo inicio" },
   "Library.ChoosePack": { "message": "Elige tu pack de idioma para FINAL FANTASY XIV." },
   "Library.LocalizationIntro": { "message": "Elige qué se traduce y cómo se muestra la información adicional." },
@@ -228,10 +228,6 @@
   "Pack.GameVersionUnknown": {
     "message": "No se ha podido comprobar la versión del juego del paquete de idioma. La traducción está desactivada. Instala un paquete creado para la versión actual del juego."
   },
-  "Setup.UseFolder": { "message": "Usar esta carpeta" },
-  "Setup.UseFolderTip": {
-    "message": "Sirve la carpeta donde está. Púlsalo otra vez tras reconstruir."
-  },
   "Setup.Unbuilt": {
     "message": "Language pack no disponible. ¿Quieres colaborar en su traducción?"
   },
@@ -394,5 +390,16 @@
   "Tree.misc.logs.Name": { "message": "Registros" },
   "Tree.misc.logs.Description": { "message": "Registro de vistas, registro de desafíos, Wondrous Tails, categorías de los registros de fabricación y recolección, categorías de libros de reliquia y objetivos de armas fantasma, registro de campo de Bozja, registro de la Isla de la Media Luna y registros de mazmorras variables." },
   "Tree.misc.lore.Name": { "message": "Códice" },
-  "Tree.misc.lore.Description": { "message": "Entradas del Códice perpetuo." }
+  "Tree.misc.lore.Description": { "message": "Entradas del Códice perpetuo." },
+  "Install.ChangeFolder": { "message": "Cambiar la carpeta del pack" },
+  "Install.ChooseFolder": { "message": "Elige dónde instalar el pack de idioma" },
+  "Install.ChangeLocation": { "message": "Cambiar carpeta" },
+  "Install.FreeSpace": { "message": "Espacio libre" },
+  "Install.SpaceRequired": { "message": "Espacio insuficiente. Se necesitan {0}." },
+  "Install.InvalidPath": { "message": "Elige una carpeta vacía o una instalación existente de Gubal." },
+  "Install.LocalFolder": { "message": "Carpeta del pack local" },
+  "Install.InvalidLocal": { "message": "Elige una carpeta con un archivo gubal-manifest.json válido." },
+  "Install.NoPages": { "message": "Este pack no contiene páginas de traducción." },
+  "Install.ManagedPack": { "message": "Esta carpeta contiene el pack instalado. Elige un pack local." },
+  "Install.Location": { "message": "Carpeta de instalación" }
 }

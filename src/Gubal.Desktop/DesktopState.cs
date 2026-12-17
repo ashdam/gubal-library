@@ -8,7 +8,8 @@ using Microsoft.Win32;
 namespace GubalDesktop;
 
 internal sealed record DesktopSettings(string GameFolder = "", string Language = "", bool AutoUpdate = true,
-    LauncherAccount? Account = null, string CustomPackFolder = "");
+    LauncherAccount? Account = null, string CustomPackFolder = "", Dictionary<string, string>? PackStorageFolders = null,
+    List<string>? RetiredPackFolders = null);
 
 internal sealed class DesktopStore : IPackInstallLog
 {
@@ -29,13 +30,17 @@ internal sealed class DesktopStore : IPackInstallLog
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(path + ".tmp", path, true);
     }
-    public string LanguageFolder(string language)
+    public string LanguageFolder(string language, string? storageFolder = null)
     {
         if (!KnownPacks.All.Any(pack => pack.Code == language)) throw new InvalidDataException("Unknown language.");
-        var path = Path.Combine(Root, "packs", language);
-        Directory.CreateDirectory(path);
-        return path;
+        var legacy = Path.Combine(storageFolder ?? Root, "packs", language);
+        if (Directory.Exists(Path.Combine(legacy, "pack")) || Directory.Exists(Path.Combine(legacy, "pack.pending")))
+            return legacy;
+        return storageFolder ?? Path.Combine(Root, "packs", SuggestedFolder(language));
     }
+    public static string SuggestedFolder(string code) => $"GubalDesktop-{code}";
+    public static string Marker(string code) => $".gubal-desktop-{code}";
+
     public void Information(string message, params object[] values) => Write(message, values);
     public void Warning(string message, params object[] values) => Write(message, values);
     public void Warning(Exception error, string message, params object[] values)

@@ -83,7 +83,7 @@ internal sealed partial class ConfigWindow
         ImGui.Spacing();
         switch (this.selectedSection)
         {
-            case LibrarySection.Pack: this.DrawSetupTab(pages, ref changed); break;
+            case LibrarySection.Pack: this.DrawSetupTab(pages); break;
             case LibrarySection.Localization: this.DrawPartsTab(ref changed); break;
             case LibrarySection.Report: this.DrawIssueReportingTab(ref changed); break;
             case LibrarySection.Help: this.DrawHelpTab(); break;

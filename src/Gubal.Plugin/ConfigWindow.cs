@@ -57,10 +57,6 @@ internal sealed partial class ConfigWindow : Window
     private readonly Action openDalamudSettings;
 
 
-    private string? checkedPath;
-
-    private (PackManifest? Manifest, string? Error) checkedPack;
-
     private string? runningGame;
 
     private string? installMessage;
@@ -138,12 +134,12 @@ internal sealed partial class ConfigWindow : Window
         }
     }
 
-    private void DrawSetupTab(PageStatus pages, ref bool changed)
+    private void DrawSetupTab(PageStatus pages)
     {
         this.DrawPageHeading(Loc.Localize("Tab.Pack", "Language pack"),
             Loc.Localize("Library.ChoosePack", "Choose your language pack for FINAL FANTASY XIV."), this.DrawLanguageContact);
         this.DrawCurrentPack(pages);
-        this.DrawLanguagePackRow(pages, ref changed);
+        this.DrawLanguagePackRow(pages);
     }
 
     private void DrawPartsTab(ref bool changed)
@@ -415,9 +411,7 @@ internal sealed partial class ConfigWindow : Window
                         : (FontAwesomeIcon.InfoCircle, Grey, Loc.Localize("Pack.Off",
                             "The game is showing its own text. The installed language pack is switched off."));
 
-            Icon(icon, colour);
-            ImGui.TextWrapped(text);
-            ImGui.PopStyleColor();
+            Icon(icon, colour, text);
             return;
         }
 
@@ -438,9 +432,8 @@ internal sealed partial class ConfigWindow : Window
         if (this.shadowState() is { Ok: false } failed)
         {
             ImGui.Spacing();
-            Icon(FontAwesomeIcon.ExclamationTriangle, Red);
-            ImGui.TextWrapped(Loc.Localize("Pack.NothingServed", "NOTHING IS TRANSLATED THIS SESSION"));
-            ImGui.PopStyleColor();
+            Icon(FontAwesomeIcon.ExclamationTriangle, Red,
+                Loc.Localize("Pack.NothingServed", "NOTHING IS TRANSLATED THIS SESSION"));
             ImGui.TextWrapped(failed.Message);
         }
 
@@ -479,7 +472,6 @@ internal sealed partial class ConfigWindow : Window
         draw.PushClipRect(start, start + size, true);
         draw.AddText(start, ImGui.GetColorU32(colour), message);
         draw.PopClipRect();
-        ImGui.PopStyleColor();
         ImGui.Dummy(size);
         if (ImGui.IsItemHovered() && ImGui.CalcTextSize(message).X > size.X) SetTooltip(message);
     }
@@ -537,27 +529,23 @@ internal sealed partial class ConfigWindow : Window
         }
     }
 
-    private static void Icon(FontAwesomeIcon icon, Vector4 colour)
+    private static void Icon(FontAwesomeIcon icon, Vector4 colour, string? text = null)
     {
-        ImGui.PushStyleColor(ImGuiCol.Text, colour);
+        using var color = ImRaii.PushColor(ImGuiCol.Text, colour);
         using (ImRaii.PushFont(UiBuilder.IconFont, true))
         {
             ImGui.TextUnformatted(icon.ToIconString());
         }
 
         ImGui.SameLine();
+        if (text is not null) ImGui.TextWrapped(text);
     }
 
-    private void DrawLanguagePackRow(PageStatus pages, ref bool changed)
+    private void DrawLanguagePackRow(PageStatus pages)
     {
         PluginUi.DrawSubheading(pages.Active ? Loc.Localize("Library.OtherLanguages", "Other languages")
             : Loc.Localize("Library.AvailableLanguages", "Available languages"));
-        this.DrawLanguageCards(pages, ref changed);
-        ImGui.Spacing();
-        if (PluginUi.Disclosure(Loc.Localize("Library.LocalPack", "Use a local pack")))
-        {
-            this.DrawLocalPackSettings(pages, ref changed);
-        }
+        this.DrawLanguageCards(pages);
         ImGui.Spacing();
         this.DrawAutoUpdateRow();
 
@@ -737,22 +725,6 @@ internal sealed partial class ConfigWindow : Window
         if (ImGui.IsItemHovered()) SetTooltip(progress.Detail);
     }
 
-    private (PackManifest? Manifest, string? Error) FolderPack()
-    {
-        var folder = this.config.OwnPackFolder.Trim();
-        if (string.Equals(this.checkedPath, folder, StringComparison.OrdinalIgnoreCase))
-        {
-            return this.checkedPack;
-        }
-
-        this.checkedPath = folder;
-        this.checkedPack = Directory.Exists(folder)
-            ? PackManifest.Read(folder)
-            : (null, string.Format(Loc.Localize("Setup.OwnNoFolder", "No folder at '{0}'."), folder));
-
-        return this.checkedPack;
-    }
-
     private string? RunningGame() => this.runningGame ??= ExdRedirector.RunningGameVersion() ?? string.Empty;
 
     private void NoteServing()
@@ -813,6 +785,9 @@ internal sealed partial class ConfigWindow : Window
     }
 
     public void Install(string source, PackManifest? automaticUpdate = null)
+        => this.InstallRequested(source, automaticUpdate, null);
+
+    private void InstallRequested(string source, PackManifest? automaticUpdate = null, PackChange? request = null)
     {
         this.installMessage = null;
         this.operations.Install(source, this.config, this.save, this.onPackNotice, result =>
@@ -820,6 +795,14 @@ internal sealed partial class ConfigWindow : Window
             this.installFailed = !result.Success;
             if (!result.Success)
             {
+                if (request is not null && PackInstaller.IsRemote(source) && result.InsufficientSpace)
+                {
+                    if (result.DiskSpace is { } space)
+                        this.OpenPackChange(request with { Space = space });
+                    else
+                        this.RequestPackChange(source, request.Name, request.Manifest, request.StorageFolder);
+                    return;
+                }
                 if (automaticUpdate is null || !result.InsufficientSpace)
                     this.installMessage = result.Error;
                 return;
@@ -830,7 +813,7 @@ internal sealed partial class ConfigWindow : Window
                 Loc.Localize("Install.Done", "Prepared {0} ({1}) for the next game start."),
                 pack.DisplayName,
                 pack.TranslationVersion ?? Loc.Localize("Pack.Unversioned", "unversioned"));
-        }, automaticUpdate);
+        }, automaticUpdate, request?.StorageFolder, request?.Manifest);
     }
 
     private static void DrawPackDetail(PackManifest pack, PageStatus pages)
@@ -914,11 +897,7 @@ internal sealed partial class ConfigWindow : Window
 
     private static void DrawEmailContact(string email, bool showIcon = false)
     {
-        if (showIcon)
-        {
-            Icon(FontAwesomeIcon.Envelope, Grey);
-            ImGui.PopStyleColor();
-        }
+        if (showIcon) Icon(FontAwesomeIcon.Envelope, Grey);
         Link(email, () => ImGui.SetClipboardText(email), Loc.Localize("Contact.Copy", "Click to copy it."));
     }
 
@@ -953,21 +932,6 @@ internal sealed partial class ConfigWindow : Window
         {
             action();
         }
-    }
-
-    private void BrowseForLanguagePack()
-    {
-        var startPath = string.IsNullOrWhiteSpace(this.config.OwnPackFolder) ? this.config.LanguagePackPath : this.config.OwnPackFolder;
-        if (string.IsNullOrWhiteSpace(startPath) || !Directory.Exists(startPath)) startPath = string.Empty;
-        this.fileDialogs.OpenFolderDialog(
-            Loc.Localize("Setup.PickerTitle", "Select the folder your language pack was built into"),
-            (confirmed, selected) =>
-            {
-                if (!confirmed || string.IsNullOrWhiteSpace(selected)) return;
-                this.config.OwnPackFolder = selected;
-                this.save(this.config);
-            },
-            startPath, isModal: false);
     }
 
     private static void SetTooltip(string text)

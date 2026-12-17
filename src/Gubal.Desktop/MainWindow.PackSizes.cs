@@ -4,12 +4,10 @@ namespace GubalDesktop;
 
 internal sealed partial class MainWindow
 {
-    private readonly System.Windows.Forms.Timer storageTimer = new() { Interval = 5000 };
     private Label? downloadSize;
     private Label? installedSize;
     private Label? installedSizeCaption;
     private TableLayoutPanel? packSizes;
-    private bool checkingStorage;
 
     private void AddPackSizes()
     {
@@ -32,12 +30,6 @@ internal sealed partial class MainWindow
         panel.Location = new Point(languageAction!.Left - LogicalToDeviceUnits(12) - panel.Width,
             languageAction.Top + Math.Max(0, (languageAction.Height - panel.Height) / 2));
         packSizes = panel;
-        if (!storageTimer.Enabled)
-        {
-            storageTimer.Tick += async (_, _) => await RefreshPackSizesAsync();
-            FormClosed += (_, _) => storageTimer.Dispose();
-            storageTimer.Start();
-        }
         _ = RefreshPackSizesAsync();
     }
 
@@ -54,26 +46,21 @@ internal sealed partial class MainWindow
         installedSizeCaption!.ForeColor = muted;
         tooltips.SetToolTip(installedSize, null);
         tooltips.SetToolTip(installedSizeCaption, null);
-        if (checkingStorage || manifest is not { DownloadBytes: > 0, InstalledBytes: > 0 }) return;
-        checkingStorage = true;
-        try
+        if (manifest is not { DownloadBytes: > 0, InstalledBytes: > 0 }) return;
+        var required = PackStorage.RequiredBytes(manifest.DownloadBytes.Value, manifest.InstalledBytes.Value);
+        var path = store.LanguageFolder(code, PackStorageFolder(code));
+        var result = await Task.Run(() => PackStorage.Check(path, required));
+        if (IsDisposed || panel.IsDisposed || panel != packSizes || code != (languageChoice ?? settings.Language)) return;
+        if (result.Insufficient)
         {
-            var required = PackStorage.RequiredBytes(manifest.DownloadBytes.Value, manifest.InstalledBytes.Value);
-            var path = Path.Combine(store.Root, "packs", code, "pack");
-            var result = await Task.Run(() => PackStorage.Check(path, required));
-            if (IsDisposed || panel.IsDisposed || panel != packSizes || code != (languageChoice ?? settings.Language)) return;
-            if (result.Insufficient)
-            {
-                installedSize.ForeColor = Color.FromArgb(255, 64, 64);
-                installedSizeCaption.ForeColor = Color.FromArgb(255, 64, 64);
-            }
-            var tooltip = result.Error is not null ? UiText.Get("DiskSpaceUnknown") + "\n" + result.Path
-                : (result.Insufficient ? UiText.Get("InsufficientDiskSpace") + "\n" : string.Empty)
-                    + result.Path + "\n" + UiText.Format("DiskSpaceDetails", PackStorage.FormatBytes(result.RequiredBytes),
-                        PackStorage.FormatBytes(result.AvailableBytes));
-            tooltips.SetToolTip(installedSize, tooltip);
-            tooltips.SetToolTip(installedSizeCaption, tooltip);
+            installedSize.ForeColor = Color.FromArgb(255, 64, 64);
+            installedSizeCaption.ForeColor = Color.FromArgb(255, 64, 64);
         }
-        finally { checkingStorage = false; }
+        var tooltip = result.Error is not null ? UiText.Get("DiskSpaceUnknown") + "\n" + result.Path
+            : (result.Insufficient ? UiText.Get("InsufficientDiskSpace") + "\n" : string.Empty)
+                + result.Path + "\n" + UiText.Format("DiskSpaceDetails", PackStorage.FormatBytes(result.RequiredBytes),
+                    PackStorage.FormatBytes(result.AvailableBytes));
+        tooltips.SetToolTip(installedSize, tooltip);
+        tooltips.SetToolTip(installedSizeCaption, tooltip);
     }
 }

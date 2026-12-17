@@ -39,25 +39,25 @@ internal sealed class GubalLumina
 
     public static string Folder(string configDirectory) => Path.Combine(configDirectory, "sheets");
 
-    public static void Prepare(string gameDataRoot, string folder, string workingPack, string installedPack,
+    public static Action? Prepare(string gameDataRoot, string folder, string workingPack, string installedPack,
         PackManifest manifest, ICollection<string> disabledSheets, IPluginLog log, CancellationToken cancel)
     {
         var version = ExdRedirector.RunningGameVersion();
         if (string.IsNullOrWhiteSpace(version) || !string.Equals(manifest.GameVersion, version, StringComparison.Ordinal))
-            return;
+            return null;
 
         var source = Path.Combine(gameDataRoot, "ffxiv", IndexName);
-        if (!File.Exists(source)) return;
+        if (!File.Exists(source)) return null;
 
         workingPack = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingPack));
         installedPack = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installedPack));
         var pathLimit = ExdRedirector.MaxLocalPathLength + workingPack.Length - installedPack.Length;
         var pages = PackContents.Load(workingPack, pathLimit).Servable(disabledSheets);
-        if (pages.Count == 0) return;
+        if (pages.Count == 0) return null;
 
         var stamp = Stamp(pages, version, installedPack);
         var pending = folder + ".pending";
-        if (ReadStamp(folder) == stamp || ReadStamp(pending) == stamp) return;
+        if (ReadStamp(folder) == stamp || ReadStamp(pending) == stamp) return null;
 
         var staging = folder + ".staging";
         try
@@ -66,6 +66,7 @@ internal sealed class GubalLumina
             cancel.ThrowIfCancellationRequested();
             MoveCache(staging, pending, log);
             Diagnostics.Log(log, "[shadow] prepared the archive for the next game start.");
+            return () => Directory.Delete(pending, recursive: true);
         }
         finally
         {

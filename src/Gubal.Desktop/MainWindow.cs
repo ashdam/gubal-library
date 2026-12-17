@@ -36,7 +36,8 @@ internal sealed partial class MainWindow : Form
     private KnownPack Selected => KnownPacks.All.FirstOrDefault(pack => pack.Code == settings.Language);
     private bool IsCustomPack => settings.Language == CustomPackCode;
     private string SelectedName => IsCustomPack ? UiText.Get("CustomPack") : Selected.Name;
-    private PackInstaller Installer => new(store, store.LanguageFolder(settings.Language));
+    private string? PackStorageFolder(string language) => settings.PackStorageFolders?.GetValueOrDefault(language);
+    private PackInstaller Installer => new(store, store.LanguageFolder(settings.Language, PackStorageFolder(settings.Language)));
     private string? PackFolder => IsCustomPack ? settings.CustomPackFolder
         : KnownPacks.ForCode(settings.Language) is null ? null : Installer.InstalledPath;
     private PackManifest? Manifest => string.IsNullOrWhiteSpace(PackFolder) ? null : PackManifest.Read(PackFolder).Manifest;
@@ -244,11 +245,12 @@ internal sealed partial class MainWindow : Form
         }
     }
 
-    private async Task InstallAsync(CancellationToken cancel)
+    private Task InstallAsync(CancellationToken cancel) => InstallAsync(cancel, interactive: true);
+
+    private async Task InstallAsync(CancellationToken cancel, bool interactive, string? language = null, bool relocate = false)
     {
-        GameDetection.RequireClosed();
         if (GameDetection.Normalize(settings.GameFolder) is null) throw new InvalidOperationException(UiText.Get("SelectFolderFirst"));
-        var selectedLanguage = languageChoice ?? settings.Language;
+        var selectedLanguage = language ?? languageChoice ?? settings.Language;
         if (selectedLanguage == CustomPackCode)
         {
             await SelectCustomPackAsync(cancel);
@@ -256,6 +258,7 @@ internal sealed partial class MainWindow : Form
         }
         if (selectedLanguage == "en")
         {
+            GameDetection.RequireClosed();
             var next = settings with { Language = "en" };
             store.Save(next);
             settings = next;
@@ -280,25 +283,55 @@ internal sealed partial class MainWindow : Form
             };
             DisplayProgress($"{phase} · {value.Detail}", value.Fraction);
         });
-        var installer = new PackInstaller(store, store.LanguageFolder(selectedLanguage));
+        var previousFolder = store.LanguageFolder(selectedLanguage, PackStorageFolder(selectedLanguage));
+        var folder = previousFolder;
         catalog.TryGetValue(selectedLanguage, out var published);
-        var result = await Task.Run(() => installer.InstallAsync(source, report, cancel, prepareForRestart: true,
-            expectedManifest: published), cancel);
-        if (!result.Success)
+        var installer = new PackInstaller(store, folder);
+        if (published is not { DownloadBytes: > 0, InstalledBytes: > 0 } && selectedPack.ManifestUrl is { } url)
+            published = await installer.FetchManifestAsync(url, cancel) ?? published;
+        var marker = DesktopStore.Marker(selectedLanguage);
+        var legacy = IsLegacyPack(previousFolder, selectedLanguage);
+        var diskFull = false;
+        while (true)
         {
             cancel.ThrowIfCancellationRequested();
-            throw new InvalidOperationException(result.Error);
+            if (interactive)
+            {
+                var selected = ShowPackDialog(selectedLanguage, folder, published, relocate, diskFull);
+                if (selected is null) return;
+                folder = selected;
+            }
+            GameDetection.RequireClosed();
+            cancel.ThrowIfCancellationRequested();
+            installer = new PackInstaller(store, folder);
+            var keepLegacy = legacy && string.Equals(folder, previousFolder, StringComparison.OrdinalIgnoreCase);
+            var locations = settings.PackStorageFolders is { } saved
+                ? new Dictionary<string, string>(saved) : new Dictionary<string, string>();
+            locations[selectedLanguage] = folder;
+            var retired = settings.RetiredPackFolders?.ToList() ?? [];
+            if (!string.Equals(previousFolder, installer.StorageFolder, StringComparison.OrdinalIgnoreCase)
+                && (Directory.Exists(Path.Combine(previousFolder, "pack")) || PackStorageFolder(selectedLanguage) is not null))
+                retired.Add(previousFolder);
+            retired.RemoveAll(path => string.Equals(path, installer.StorageFolder, StringComparison.OrdinalIgnoreCase));
+            var nextSettings = settings with { Language = selectedLanguage, PackStorageFolders = locations, RetiredPackFolders = retired };
+            var result = await Task.Run(() => installer.InstallAsync(source, report, cancel,
+                expectedManifest: published, storageMarker: keepLegacy ? null : marker,
+                ensureCanActivate: GameDetection.RequireClosed, saveSelection: () => store.Save(nextSettings)), cancel);
+            if (result.Success)
+            {
+                settings = nextSettings;
+                break;
+            }
+            cancel.ThrowIfCancellationRequested();
+            if (!interactive || !result.InsufficientSpace) throw new InvalidOperationException(result.Error);
+            diskFull = true;
         }
-        // Recheck before activation. Never replace a pack while the game is open.
-        var activation = await Task.Run(() => installer.ActivatePending(
-            (_, _) => store.Save(settings with { Language = selectedLanguage }), cancel, GameDetection.RequireClosed), cancel);
-        if (activation is not { Success: true }) throw new InvalidOperationException(activation?.Error ?? UiText.Get("ActivationFailed"));
-        settings = settings with { Language = selectedLanguage };
         chooseLanguage = false;
         languageChoice = null;
         disabledParts = [];
         updateStatus = UpdateStatus.UpToDate;
         SetStatus(UiText.Get("PackReady"));
+        await RemoveRetiredPacksAsync(cancel);
     }
 
     private async Task UpdateAsync(CancellationToken cancel, bool offer)
@@ -307,11 +340,7 @@ internal sealed partial class MainWindow : Form
         var update = updateStatus!.Value;
         if (update.State == UpdateState.Available)
         {
-            if (!offer || MessageBox.Show(this, UiText.Format("NewPackPrompt", update.Published?.TranslationVersion), UiText.Get("UpdateTitle"), MessageBoxButtons.YesNo) == DialogResult.Yes)
-            {
-                await InstallAsync(cancel);
-                updateStatus = UpdateStatus.UpToDate;
-            }
+            await InstallAsync(cancel, interactive: offer, language: settings.Language);
         }
     }
 
@@ -378,6 +407,7 @@ internal sealed partial class MainWindow : Form
                 if (MessageBox.Show(this, UiText.Get("UpdateFailedPrompt"), UiText.Get("UpdateUnavailable"), MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             }
         }
+        if (Manifest is not null) await RemoveRetiredPacksAsync(cancel);
         var version = GameVersion();
         if (string.IsNullOrWhiteSpace(version)) throw new InvalidOperationException(UiText.Get("GameVersionUnknown"));
         var selection = new

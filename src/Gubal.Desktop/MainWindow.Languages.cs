@@ -24,10 +24,11 @@ internal sealed partial class MainWindow
                 var published = pack.ManifestUrl is { } url ? await installer.FetchManifestAsync(url, cancel) : null;
                 cancel.ThrowIfCancellationRequested();
                 if (IsDisposed) return;
-                catalog[pack.Code] = published ?? PackManifest.Read(Path.Combine(store.Root, "packs", pack.Code, "pack")).Manifest;
+                catalog[pack.Code] = published ?? PackManifest.Read(
+                    Path.Combine(store.LanguageFolder(pack.Code, PackStorageFolder(pack.Code)), "pack")).Manifest;
                 if (languageButtons.TryGetValue(pack.Code, out var button) && !button.IsDisposed)
                     UpdateLanguageButton(button, pack);
-                await RefreshPackSizesAsync();
+                if (pack.Code == (languageChoice ?? settings.Language)) await RefreshPackSizesAsync();
             }));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
@@ -41,26 +42,9 @@ internal sealed partial class MainWindow
         var rowHeight = Math.Max(LogicalToDeviceUnits(68), lineHeight * 2 + LogicalToDeviceUnits(24));
         var englishHeight = Math.Max(LogicalToDeviceUnits(56), lineHeight + LogicalToDeviceUnits(24));
         var headerHeight = lineHeight + LogicalToDeviceUnits(12);
-        var customSelected = (languageChoice ?? settings.Language) == CustomPackCode;
         var custom = LanguageButton(CustomPackCode);
         custom.Text = "📁  " + UiText.Get("CustomPack") + "\n " + UiText.Get("CustomPackDescription");
-        var customCard = new TableLayoutPanel { ColumnCount = 1, RowCount = customSelected ? 2 : 1,
-            Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 8), Padding = Padding.Empty,
-            BackColor = custom.FlatAppearance.CheckedBackColor };
-        custom.Margin = Padding.Empty;
-        customCard.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight - 8));
-        customCard.Controls.Add(custom, 0, 0);
-        var customHeight = rowHeight;
-        if (customSelected)
-        {
-            var folder = CreateCustomPackFolder();
-            folder.Dock = DockStyle.Fill;
-            folder.Margin = new Padding(8, 4, 8, 8);
-            customHeight += folder.Height + folder.Margin.Vertical;
-            customCard.RowStyles.Add(new RowStyle(SizeType.Absolute, folder.Height + folder.Margin.Vertical));
-            customCard.Controls.Add(folder, 0, 1);
-        }
-        var height = headerHeight + rowHeight * KnownPacks.All.Length + englishHeight + customHeight;
+        var height = headerHeight + rowHeight * (KnownPacks.All.Length + 1) + englishHeight;
         var choices = new TableLayoutPanel { ColumnCount = 2, RowCount = KnownPacks.All.Length + 3, AutoSize = false,
             Height = height, MinimumSize = new Size(0, height),
             GrowStyle = TableLayoutPanelGrowStyle.FixedSize, Width = 700, Margin = new Padding(0, 2, 0, 12) };
@@ -91,9 +75,9 @@ internal sealed partial class MainWindow
         choices.RowStyles.Add(new RowStyle(SizeType.Absolute, englishHeight));
         choices.Controls.Add(english, 0, KnownPacks.All.Length + 1);
         choices.SetColumnSpan(english, 2);
-        choices.RowStyles.Add(new RowStyle(SizeType.Absolute, customHeight));
-        choices.Controls.Add(customCard, 0, KnownPacks.All.Length + 2);
-        choices.SetColumnSpan(customCard, 2);
+        choices.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
+        choices.Controls.Add(custom, 0, KnownPacks.All.Length + 2);
+        choices.SetColumnSpan(custom, 2);
         content.Controls.Add(choices);
     }
 
@@ -219,9 +203,19 @@ internal sealed partial class MainWindow
         row.MinimumSize = new Size(0, row.Height);
         row.RowStyles.Add(new RowStyle(SizeType.Absolute, row.Height));
         change.Click += (_, _) => { chooseLanguage = true; Render(); };
-        row.Controls.Add(flag, 0, 0); row.Controls.Add(label, 1, 0); row.Controls.Add(change, 2, 0);
+        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+        if (manifest is not null)
+        {
+            var folder = new Button { Text = "⚙", AutoSize = true, Padding = new Padding(6, 6, 6, 6),
+                AccessibleName = UiText.Get("ChangePackFolder") };
+            Style(folder);
+            tooltips.SetToolTip(folder, UiText.Get("ChangePackFolder"));
+            folder.Click += async (_, _) => await RunAsync(ChangeActivePackFolderAsync);
+            actions.Controls.Add(folder);
+        }
+        actions.Controls.Add(change);
+        row.Controls.Add(flag, 0, 0); row.Controls.Add(label, 1, 0); row.Controls.Add(actions, 2, 0);
         content.Controls.Add(row);
-        if (code == CustomPackCode) content.Controls.Add(CreateCustomPackFolder());
         if (manifest is null) return;
         var details = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false,
             AutoSize = true, Margin = new Padding(0, 6, 0, 0), Anchor = AnchorStyles.Top | AnchorStyles.Left };

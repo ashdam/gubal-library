@@ -12,7 +12,7 @@
   "Library.AvailableLanguages": { "message": "Lingue disponibili" },
   "Library.ChangePack": { "message": "Cambia pacchetto lingua" },
   "Library.PreparePack": { "message": "Vuoi preparare {0} per il prossimo avvio del gioco?" },
-  "Library.CurrentSession": { "message": "Il testo della sessione attuale non cambierà. Chiudi completamente il gioco e riaprilo per usare le nuove impostazioni." },
+  "Library.CurrentSession": { "message": "Ricorda di riavviare il gioco." },
   "Library.ConfirmPack": { "message": "Prepara per il prossimo avvio" },
   "Library.ChoosePack": { "message": "Scegli il tuo pacchetto lingua per FINAL FANTASY XIV." },
   "Library.LocalizationIntro": { "message": "Scegli cosa tradurre e come mostrare le informazioni aggiuntive." },
@@ -227,10 +227,6 @@
   "Pack.GameVersionUnknown": {
     "message": "Non è stato possibile verificare la versione del gioco del pacchetto lingua. La traduzione è disattivata. Installa un pacchetto creato per la versione attuale del gioco."
   },
-  "Setup.UseFolder": { "message": "Usa questa cartella" },
-  "Setup.UseFolderTip": {
-    "message": "Serve la cartella dov'è. Premilo di nuovo dopo una ricostruzione."
-  },
   "Setup.Unbuilt": {
     "message": "Language pack non disponibile. Vuoi collaborare alla sua traduzione?"
   },
@@ -393,5 +389,16 @@
   "Tree.misc.logs.Name": { "message": "Registri" },
   "Tree.misc.logs.Description": { "message": "Registro panoramico, registro delle sfide, Wondrous Tails, categorie dei registri di creazione e raccolta, categorie dei libri delle reliquie e obiettivi delle armi fantasma, registro da campo di Bozja, registro della Mezzaluna Occulta e registri dei dungeon variant." },
   "Tree.misc.lore.Name": { "message": "Codice" },
-  "Tree.misc.lore.Description": { "message": "Voci del Codice infinito." }
+  "Tree.misc.lore.Description": { "message": "Voci del Codice infinito." },
+  "Install.ChangeFolder": { "message": "Cambia cartella del pacchetto" },
+  "Install.ChooseFolder": { "message": "Scegli dove installare il pacchetto di lingua" },
+  "Install.ChangeLocation": { "message": "Cambia cartella" },
+  "Install.FreeSpace": { "message": "Spazio libero" },
+  "Install.SpaceRequired": { "message": "Spazio insufficiente. Sono necessari {0}." },
+  "Install.InvalidPath": { "message": "Scegli una cartella vuota o un’installazione esistente di Gubal." },
+  "Install.LocalFolder": { "message": "Cartella del pacchetto locale" },
+  "Install.InvalidLocal": { "message": "Scegli una cartella con un file gubal-manifest.json valido." },
+  "Install.NoPages": { "message": "Questo pacchetto non contiene pagine di traduzione." },
+  "Install.ManagedPack": { "message": "Questa cartella contiene il pacchetto installato. Scegli un pacchetto locale." },
+  "Install.Location": { "message": "Cartella di installazione" }
 }
