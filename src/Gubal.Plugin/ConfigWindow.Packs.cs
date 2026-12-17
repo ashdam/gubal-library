@@ -64,7 +64,7 @@ internal sealed partial class ConfigWindow
             Math.Min(820f * scale, Math.Max(420f * scale, viewport.Y - 32f * scale))) / scale;
     }
 
-    private void DrawLanguageCards(PageStatus pages, ref bool changed)
+    private void DrawLanguageCards(PageStatus pages)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var spacing = 12f * scale;
@@ -90,13 +90,14 @@ internal sealed partial class ConfigWindow
             ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.NoSavedSettings);
         if (!table) return;
 
-        for (var index = 0; index < rows.Length + 1; index++)
+        var customActive = pages.Active && pages.Source is { } source && !PackInstaller.IsRemote(source);
+        for (var index = 0; index < rows.Length + (customActive ? 1 : 2); index++)
         {
             ImGui.TableNextColumn();
             var official = index < rows.Length;
-            var id = official ? rows[index].Pack.Code : "english";
-            var active = official ? pages.Active && this.IsInstalledOfficialPack(rows[index].Pack, pages)
-                : !pages.Active;
+            var custom = index > rows.Length;
+            var id = official ? rows[index].Pack.Code : custom ? "custom" : "english";
+            var active = !official && !custom && !pages.Active;
             using var border = ImRaii.PushColor(ImGuiCol.Border, Green, active);
             using var borderSize = ImRaii.PushStyle(ImGuiStyleVar.ChildBorderSize,
                 active ? 3f * scale : ImGui.GetStyle().ChildBorderSize);
@@ -110,7 +111,8 @@ internal sealed partial class ConfigWindow
                 var row = rows[index];
                 this.DrawOfficialPackCard(row.Pack, row.Index, row.Manifest, row.Loading, pages);
             }
-            else this.DrawEnglishPackCard(pages, ref changed);
+            else if (custom) this.DrawCustomPackCard();
+            else this.DrawEnglishPackCard(pages);
 
         }
     }
@@ -300,7 +302,7 @@ internal sealed partial class ConfigWindow
                 ImGui.CalcTextSize(label, false, available).Y - ImGui.GetTextLineHeight()));
     }
 
-    private void DrawEnglishPackCard(PageStatus pages, ref bool changed)
+    private void DrawEnglishPackCard(PageStatus pages)
     {
         var useEnglish = Loc.Localize("Setup.UseEnglish", "Use English");
         var state = !this.config.ServeLanguagePack
@@ -336,62 +338,39 @@ internal sealed partial class ConfigWindow
             this.RequestPackChange(null, Loc.Localize("Setup.LanguageEnglishTitle", "English"));
     }
 
-    private bool IsCustomPackActive(PageStatus pages) => pages.Active && SameSource(this.config.OwnPackFolder, pages.Source);
-
-    private void DrawLocalPackSettings(PageStatus pages, ref bool changed)
+    private void DrawCustomPackCard()
     {
-        var folder = this.config.OwnPackFolder;
-        var browse = Loc.Localize("Setup.Browse", "Browse...");
-        var browseWidth = PluginUi.MeasureButton(browse).X;
-        using (ImRaii.Disabled(this.operations.Installing))
+        var top = ImGui.GetCursorPosY();
+        var width = ImGui.GetContentRegionAvail().X;
+        var label = Loc.Localize("Setup.Install", "Install");
+        var actionWidth = this.PackActionButtonSize(label).X;
+        using (ImRaii.Group())
         {
-            ImGui.SetNextItemWidth(Math.Max(1, ImGui.GetContentRegionAvail().X - browseWidth - ImGui.GetStyle().ItemSpacing.X));
-            if (PluginUi.TextField("##customFolder", ref folder, 2048))
-            {
-                this.config.OwnPackFolder = folder;
-                changed = true;
-            }
-            SetTooltip(folder);
-            ImGui.SameLine();
-            if (PluginUi.Button(browse)) this.BrowseForLanguagePack();
+            this.DrawLanguageName(null, FontAwesomeIcon.FolderOpen, Loc.Localize("Setup.LanguageOwn", "Custom"));
+            using (ImRaii.TextWrapPos(ImGui.GetCursorPosX() + Math.Max(1, width - actionWidth - ImGui.GetStyle().ItemSpacing.X)))
+                ImGui.TextWrapped(Loc.Localize("Library.LocalPack", "Use a local pack"));
         }
-        var (manifest, error) = this.FolderPack();
-        var scale = ImGuiHelpers.GlobalScale;
-        var height = this.CompactPackCardHeight(ImGui.GetContentRegionAvail().X, [manifest]);
-        var active = this.IsCustomPackActive(pages);
-        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(12f * scale)))
-        using (ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, 5f * scale))
-        using (ImRaii.PushStyle(ImGuiStyleVar.ChildBorderSize, 3f * scale, active))
-        using (ImRaii.PushColor(ImGuiCol.Border, ThemeColor(0xd8b45c, 0.85f), active))
-        using (var card = ImRaii.Child("##localPackSettings", new Vector2(0, height), true,
-                   ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
-        {
-            if (card) this.DrawCustomPackCard(manifest, error, pages);
-        }
-        if (!string.IsNullOrWhiteSpace(error)) ImGui.TextWrapped(error);
+        ImGui.SameLine();
+        ImGui.SetCursorPosY(top);
+        if (this.DrawCustomPackState()) return;
+        this.AlignPackAction(label, button: true);
+        using var disabled = ImRaii.Disabled(this.operations.Installing);
+        if (this.DrawPackActionButton(label)) this.OpenCustomPack();
     }
 
-    private void DrawCustomPackCard(PackManifest? manifest, string? error, PageStatus pages)
+    private bool DrawCustomPackState()
     {
-        this.DrawPackNameWithReviewers(null, FontAwesomeIcon.FolderOpen, Loc.Localize("Setup.LanguageOwn", "Custom"), manifest);
-        ImGui.Spacing();
-        using var padding = ImRaii.PushStyle(ImGuiStyleVar.CellPadding, Vector2.Zero);
-        using var columns = ImRaii.Table("##packSummary", 2,
-            ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.NoPadOuterX | ImGuiTableFlags.NoSavedSettings);
-        if (!columns) return;
-        ImGui.TableNextColumn();
-        var top = ImGui.GetCursorPosY();
-        this.DrawPackCoverage(null, manifest, false);
-        DrawPackVersion(manifest);
-        var summaryBottom = ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y;
-        ImGui.TableNextColumn();
-        ImGui.SetCursorPosY(top + Math.Max(0, summaryBottom - top - PackFooterSize * ImGuiHelpers.GlobalScale));
-        var folder = this.config.OwnPackFolder;
-        var useFolder = Loc.Localize("Setup.UseFolder", "Use this folder");
-        if (this.DrawPackActionState(folder, this.IsCustomPackActive(pages), useFolder, manifest)) return;
-        this.DrawPackSizes(useFolder, manifest);
-        using var disabled = ImRaii.Disabled(this.operations.Installing || manifest is null || string.IsNullOrWhiteSpace(folder));
-        if (DrawPackActionButton(useFolder)) this.RequestPackChange(folder.Trim(), manifest!.DisplayName, manifest);
-        SetTooltip(error ?? Loc.Localize("Setup.InstallTip", "Prepare this language pack for the next game start."));
+        if (this.operations.InstallingSource is { } installing && !PackInstaller.IsRemote(installing))
+        {
+            this.DrawInstallProgress();
+            return true;
+        }
+        if (!this.config.ServeLanguagePack || this.operations.PendingSource is not { } pending
+            || PackInstaller.IsRemote(pending)) return false;
+        var label = this.dalamudWaits() is true ? PackRestartLabel() : Loc.Localize("Setup.WaitRequired", "Setup required");
+        var size = this.PackActionButtonSize(Loc.Localize("Setup.Install", "Install"));
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - size.X));
+        DrawPackActionNotice(label, size);
+        return true;
     }
 }

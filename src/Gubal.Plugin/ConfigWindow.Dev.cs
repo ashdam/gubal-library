@@ -58,8 +58,9 @@ internal sealed partial class ConfigWindow
         string RelativePath = "", string OriginalName = "", PreviewScene? NativeScene = null, bool HasTranslation = false,
         bool KeepsOriginal = false);
 
-    private sealed record PreviewScene(uint CutScreenImageId = 0, uint ScreenImageId = 0, int Streak = 0, int ManeuverStreak = 0, uint TerritoryId = 0, uint CompanyId = 0, uint ImageId = 0, int DisplayType = 0, uint LocationImageId = 0, uint SourceTitleId = 0, int Mode = 0, int Index = 0, int[]? Images = null, int[]? RequestImages = null, bool KtgCountdown = false, NativeLayout? Layout = null, int StreakVariant = 0, int SoundEffect = -1);
-    private sealed record SceneTexture(nint Asset, AtkTexture Texture, nint Metadata);
+    private sealed record PreviewScene(uint CutScreenImageId = 0, uint ScreenImageId = 0, int Streak = 0, int ManeuverStreak = 0, uint TerritoryId = 0, uint CompanyId = 0, uint ImageId = 0, int DisplayType = 0, uint LocationImageId = 0, uint SourceTitleId = 0, int Mode = 0, int Index = 0, int[]? Images = null, int[]? RequestImages = null, bool KtgCountdown = false, NativeLayout? Layout = null, int StreakVariant = 0, int SoundEffect = -1, bool TextureSizePreview = false);
+    private sealed record SceneGeometry(nint Node, float X, float Y, ushort Width, ushort Height);
+    private sealed record SceneTexture(nint Asset, AtkTexture Texture, nint Metadata, SceneGeometry? Geometry);
     private Task<Dictionary<int, IDalamudTextureWrap>>? previewSceneTextures;
     private readonly Dictionary<int, nint> nativeSceneTextures = [];
     private readonly Dictionary<nint, List<SceneTexture>> savedSceneTextures = [];
@@ -400,7 +401,22 @@ internal sealed partial class ConfigWindow
                 copy->TexFileResourceHandle = handle;
                 copy->KernelTextureObject = (KernelTexture*)texture;
                 // Borrow metadata during drawing. Do not register or release these copies with the game.
-                saved.Add(new SceneTexture((nint)asset, asset->AtkTexture, (nint)memory));
+                SceneGeometry? geometry = null;
+                if (this.previewScene is { TextureSizePreview: true } && id == this.previewId
+                    && this.nativeSceneTextures.TryGetValue(id * 10 + 1, out var standardTexture)
+                    && ((KernelTexture*)standardTexture)->ActualWidth is > 0 and <= ushort.MaxValue
+                    && ((KernelTexture*)standardTexture)->ActualHeight is > 0 and <= ushort.MaxValue)
+                {
+                    var standard = (KernelTexture*)standardTexture;
+                    var width = (ushort)standard->ActualWidth;
+                    var height = (ushort)standard->ActualHeight;
+                    geometry = new SceneGeometry(address, image->X, image->Y, image->Width, image->Height);
+                    image->SetPositionFloat(geometry.X + (geometry.Width - width) * image->ScaleX / 2f,
+                        geometry.Y + (geometry.Height - height) * image->ScaleY / 2f);
+                    image->SetWidth(width);
+                    image->SetHeight(height);
+                }
+                saved.Add(new SceneTexture((nint)asset, asset->AtkTexture, (nint)memory, geometry));
                 asset->AtkTexture.Resource = copy;
                 this.nativeSceneSeen.Add(this.SceneTextureId(id));
                 this.RememberSceneChild(addon);
@@ -434,6 +450,13 @@ internal sealed partial class ConfigWindow
         if (!this.savedSceneTextures.Remove(addon, out var saved)) return;
         foreach (var entry in saved)
         {
+            if (entry.Geometry is { } geometry)
+            {
+                var image = (AtkImageNode*)geometry.Node;
+                image->SetWidth(geometry.Width);
+                image->SetHeight(geometry.Height);
+                image->SetPositionFloat(geometry.X, geometry.Y);
+            }
             ((AtkUldAsset*)entry.Asset)->AtkTexture = entry.Texture;
             NativeMemory.Free((void*)entry.Metadata);
         }
@@ -489,9 +512,12 @@ internal sealed partial class ConfigWindow
         if (this.previewBackgroundStatus is { } backgroundStatus) ImGui.TextWrapped(backgroundStatus);
         ImGui.TextWrapped("Original textures come from the game. Translated textures come from the active language pack.");
         var selected = this.previewBanners.FirstOrDefault(row => row.Id == this.previewId);
-        ImGui.TextWrapped(selected?.NativeScene is not null
-            ? "Native scene: the game controls size, position, and animation."
-            : "Native presentation has not been identified. An approximate layout will not be shown.");
+        ImGui.TextWrapped(selected?.NativeScene switch
+        {
+            { TextureSizePreview: true } => "In-game texture preview at standard size.",
+            not null => "Native scene: the game controls size, position, and animation.",
+            _ => "Native presentation has not been identified.",
+        });
         if (this.previewScene is not null)
             ImGui.TextWrapped(this.requiredNativeImages.Length > 0 && this.requiredNativeImages.All(this.nativeSceneSeen.Contains)
                 ? "Comparison textures verified in native nodes."
@@ -528,6 +554,7 @@ internal sealed partial class ConfigWindow
             ImGui.TextUnformatted(row.Id.ToString());
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(row.NativeScene is not { } native ? "Unavailable"
+                : native.TextureSizePreview ? "In-game texture preview"
                 : native.Layout is { } layout ? $"ULD: {layout.UldName}" : $"ScreenInfo: {native.Mode}");
             ImGui.TableNextColumn();
             using var unavailable = ImRaii.Disabled(row.NativeScene is null);

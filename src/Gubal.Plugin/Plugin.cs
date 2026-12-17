@@ -135,17 +135,20 @@ public sealed class Plugin : IDalamudPlugin
             Diagnostics.Enabled = this.config.Debug;
             this.probe = this.config.Debug ? new SqPackProbe(interop, log) : null;
 
-            this.installer = DalamudPackInstaller.Create(log, pluginInterface.GetPluginConfigDirectory());
-            var shadowFolder = GubalLumina.Folder(pluginInterface.GetPluginConfigDirectory());
+            var defaultStorage = pluginInterface.GetPluginConfigDirectory();
 
             if (this.waitedForPluginsAtBoot)
             {
-                var activated = this.installer.ActivatePending(this.config, this.SaveConfig);
+                var pendingInstaller = DalamudPackInstaller.Create(log,
+                    this.config.PendingPackStorageFolder ?? this.config.PackStorageFolder ?? defaultStorage);
+                var activated = pendingInstaller.ActivatePending(this.config, defaultStorage, this.SaveConfig);
                 if (activated is { Success: false } failure)
                     log.Error("The pending pack was not activated: {Error}", failure.Error ?? "Unknown activation error.");
                 else if (activated is { Success: true, Manifest: { } manifest })
                     this.bootUpdate = manifest.TranslationVersion;
             }
+            this.installer = DalamudPackInstaller.Create(log, this.config.PackStorageFolder ?? defaultStorage);
+            var shadowFolder = GubalLumina.Folder(this.installer.StorageFolder);
             if (this.config.ServeLanguagePack && this.config.LanguagePackPath.Length > 0)
             {
                 // Install before the client caches its Excel pages.
@@ -230,7 +233,10 @@ public sealed class Plugin : IDalamudPlugin
                 new DalamudGameSignatures(sigScanner), new DalamudGameHooks(interop), new DalamudGameLog(log),
                 () => this.englishItemNames.AreNamesReady);
 
-            this.operations = new PackOperations(this.installer, framework, log, data.GameData.DataPath.FullName, shadowFolder);
+            this.operations = new PackOperations(this.installer, this.config.PendingPackStorageFolder, framework, log,
+                data.GameData.DataPath.FullName, defaultStorage);
+            if (this.waitedForPluginsAtBoot && this.redirector is not null && this.shadow is { Ok: true })
+                this.operations.RemoveRetiredPacks(this.config, this.SaveConfig);
             this.configWindow = new ConfigWindow(
                 this.config,
                 this.ui,

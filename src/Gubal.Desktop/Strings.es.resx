@@ -63,9 +63,6 @@
   <data name="UseEnglish" xml:space="preserve">
     <value>Usar inglés</value>
   </data>
-  <data name="DownloadPrepare" xml:space="preserve">
-    <value>Descargar y preparar</value>
-  </data>
   <data name="EnglishNoDownload" xml:space="preserve">
     <value>Sin localización · No se necesita descargar ningún pack.</value>
   </data>
@@ -124,17 +121,11 @@
   <data name="PreparingPack" xml:space="preserve">
     <value>Preparando el pack</value>
   </data>
-  <data name="ActivationFailed" xml:space="preserve">
-    <value>No se pudo activar el pack preparado.</value>
-  </data>
   <data name="PackReady" xml:space="preserve">
     <value>Pack preparado. Ya puedes iniciar FFXIV.</value>
   </data>
   <data name="CheckingUpdates" xml:space="preserve">
     <value>Buscando actualizaciones del language pack…</value>
-  </data>
-  <data name="UpdateTitle" xml:space="preserve">
-    <value>Actualizar language pack</value>
   </data>
   <data name="SelectFolder" xml:space="preserve">
     <value>Selecciona la carpeta de FFXIV.</value>
@@ -254,9 +245,6 @@ El porcentaje corresponde al contenido incluido en el inventario de localizació
   <data name="EnglishOption" xml:space="preserve">
     <value>English (no localization)</value>
   </data>
-  <data name="NewPackPrompt" xml:space="preserve">
-    <value>Hay un nuevo pack: {0}. ¿Quieres instalarlo?</value>
-  </data>
   <data name="InstalledPack" xml:space="preserve">
     <value>Pack instalado · {0}</value>
   </data>
@@ -303,6 +291,17 @@ Disponible: {1}</value></data>
   <data name="CustomPack" xml:space="preserve"><value>Pack personalizado</value></data>
   <data name="CustomPackDescription" xml:space="preserve"><value>Usar un pack de idioma de una carpeta local</value></data>
   <data name="CustomPackFolder" xml:space="preserve"><value>Carpeta del pack de idioma personalizado</value></data>
-  <data name="SelectCustomPackFolder" xml:space="preserve"><value>Selecciona primero la carpeta del pack de idioma personalizado.</value></data>
   <data name="UseCustomPack" xml:space="preserve"><value>Usar pack</value></data>
+  <data name="ChangePackFolder" xml:space="preserve"><value>Cambiar la carpeta del pack</value></data>
+  <data name="ChooseInstallFolder" xml:space="preserve"><value>Elige dónde instalar el pack de idioma</value></data>
+  <data name="PackDialogTitle" xml:space="preserve"><value>Cambiar pack de idioma</value></data>
+  <data name="InstallPack" xml:space="preserve"><value>Instalar</value></data>
+  <data name="InstallFolder" xml:space="preserve"><value>Carpeta de instalación</value></data>
+  <data name="ChangeFolder" xml:space="preserve"><value>Cambiar carpeta</value></data>
+  <data name="FreeSpace" xml:space="preserve"><value>Espacio libre</value></data>
+  <data name="PackStartNotice" xml:space="preserve"><value>El pack se aplicará la próxima vez que inicies FFXIV.</value></data>
+  <data name="InvalidPackFolder" xml:space="preserve"><value>Elige una carpeta vacía o la carpeta de instalación de este idioma.</value></data>
+  <data name="InvalidLocal" xml:space="preserve"><value>Elige una carpeta con un archivo gubal-manifest.json válido.</value></data>
+  <data name="NoPages" xml:space="preserve"><value>Este pack no contiene páginas de traducción.</value></data>
+  <data name="DiskRequired" xml:space="preserve"><value>Espacio insuficiente. Se necesitan {0}.</value></data>
 </root>

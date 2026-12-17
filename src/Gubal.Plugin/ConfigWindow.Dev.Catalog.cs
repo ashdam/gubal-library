@@ -61,7 +61,8 @@ internal sealed partial class ConfigWindow
                 "maneuverStreak" when variant is 0 or 1 => new PreviewScene(ManeuverStreak: checked((int)Required("value")), StreakVariant: variant),
                 "companyRank" when Required("companyId") is >= 1 and <= 3 => new PreviewScene(CompanyId: Required("companyId")),
                 "directImage" when row.GetProperty("displayType").GetInt32() is >= 0 and <= 3 =>
-                    new PreviewScene(ImageId: (uint)id, DisplayType: row.GetProperty("displayType").GetInt32(), SoundEffect: soundEffect),
+                    new PreviewScene(ImageId: (uint)id, DisplayType: row.GetProperty("displayType").GetInt32(), SoundEffect: soundEffect,
+                        TextureSizePreview: row.TryGetProperty("textureSizePreview", out var textureSize) && textureSize.GetBoolean()),
                 "locationTitle" => new PreviewScene(TerritoryId: Required("territoryId"),
                     LocationImageId: row.TryGetProperty("replacementTitleId", out _) ? Required("replacementTitleId") : 0,
                     SourceTitleId: row.TryGetProperty("sourceTitleId", out _) ? Required("sourceTitleId") : 0),
@@ -71,6 +72,7 @@ internal sealed partial class ConfigWindow
                 || (scene.Layout is null ? mode is < 0 or > 77 || index is < 0 or >= 69 : mode != -1 || index != -1)
                 || images.Length is < 1 or > 8 || requests.Length is < 1 or > 8 || !images.Contains(id)
                 || images.Concat(requests).Any(image => image is < 120000 or >= 130000)
+                || scene.TextureSizePreview && (images.Length != 1 || requests.Length != 1)
                 || !result.TryAdd(id, scene with { Mode = mode, Index = index, Images = images, RequestImages = requests }))
                 throw new InvalidDataException($"Invalid or duplicate native banner configuration: {id}.");
         }

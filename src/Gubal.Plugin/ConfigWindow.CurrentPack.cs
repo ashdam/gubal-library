@@ -26,9 +26,10 @@ internal sealed partial class ConfigWindow
         float nameHeight;
         using (this.ui.HeadingFont.Push()) nameHeight = ImGui.GetFrameHeight();
         nameHeight = Math.Max(nameHeight, PackNameReviewerSize * scale);
-        var leftHeight = line * 2 + nameHeight + 31f * scale + ImGui.GetStyle().ItemSpacing.Y * 4;
+        var headerHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y;
+        var leftHeight = line + nameHeight + 31f * scale + ImGui.GetStyle().ItemSpacing.Y * 3;
         var actionHeight = PackFooterSize * scale;
-        var height = leftHeight + (wide ? 0 : actionHeight + ImGui.GetStyle().ItemSpacing.Y)
+        var height = headerHeight + leftHeight + (wide ? 0 : actionHeight + ImGui.GetStyle().ItemSpacing.Y)
             + ImGui.GetStyle().WindowPadding.Y * 2 + ImGui.GetStyle().CellPadding.Y * 2;
         using (ImRaii.PushColor(ImGuiCol.Border, ThemeColor(0xd8b45c, 0.85f)))
         using (ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, 5f * scale))
@@ -38,13 +39,28 @@ internal sealed partial class ConfigWindow
         {
             if (card)
             {
+                var gearX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(Green, Loc.Localize("Library.ActivePack", "Active pack"));
+                ImGui.SameLine();
+                ImGui.SetCursorPosX(gearX);
+                using (ImRaii.Disabled(this.operations.Installing))
+                {
+                    if (PluginUi.SmallIconButton("##packFolder", FontAwesomeIcon.Cog,
+                            Loc.Localize("Install.ChangeFolder", "Change pack folder")))
+                    {
+                        if (known is { Source: { } source })
+                            this.BrowseForInstallFolder(new(source, known.Value.Name,
+                                this.PublishedManifest(known.Value).Manifest, this.operations.StorageFolder));
+                        else this.OpenCustomPack();
+                    }
+                }
                 using (var columns = ImRaii.Table("##currentPackColumns", wide ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
                 {
                     if (columns)
                     {
                         ImGui.TableNextColumn();
                         var top = ImGui.GetCursorPosY();
-                        ImGui.TextColored(Green, Loc.Localize("Library.ActivePack", "Active pack"));
                         this.DrawPackNameWithReviewers(known?.Code, known is null ? FontAwesomeIcon.FolderOpen : null,
                             known?.Name ?? Loc.Localize("Setup.LanguageOwn", "Custom"), manifest, true, known?.Site);
                         ImGui.Spacing();
@@ -70,8 +86,7 @@ internal sealed partial class ConfigWindow
         var source = known?.Source ?? pages.Source ?? this.config.InstalledFrom;
         if (known is null)
         {
-            this.DrawPackSizes(Loc.Localize("Setup.Active", "Active"), manifest);
-            this.DrawPackActiveBadge();
+            if (!this.DrawCustomPackState()) this.DrawPackActiveBadge();
             return;
         }
         var published = this.PublishedManifest(known.Value).Manifest;

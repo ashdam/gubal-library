@@ -34,6 +34,33 @@ internal sealed class PackInstaller
     }
 
     public string InstalledPath => Path.Combine(this.configDirectory, InstalledFolder);
+    public string StorageFolder => this.configDirectory;
+
+    public bool RemoveRetiredPack(Func<bool> remove)
+    {
+        try
+        {
+            string lockPath;
+            using (var installLock = this.LockInstallation(null, CancellationToken.None))
+            {
+                if (!remove()) return false;
+                lockPath = installLock.Name;
+            }
+            try { PackRetirement.DeleteEmptyFile(lockPath); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                this.log.Warning(error, "Could not delete the unused installation lock.");
+            }
+            this.log.Information("Removed the previous pack from {Folder}.", this.configDirectory);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            this.log.Warning(error, "Could not remove the previous pack from {Folder}.", this.configDirectory);
+            return false;
+        }
+    }
 
     public static bool IsRemote(string source) =>
         Uri.TryCreate(source.Trim(), UriKind.Absolute, out var uri)
@@ -63,14 +90,26 @@ internal sealed class PackInstaller
 
     public async Task<InstallResult> InstallAsync(string source, IProgress<InstallProgress>? progress = null,
         CancellationToken cancel = default, bool prepareForRestart = false, PackManifest? expectedManifest = null,
-        bool automaticUpdate = false, Action<string, string, PackManifest, CancellationToken>? preparePending = null)
+        bool automaticUpdate = false, Func<string, string, PackManifest, CancellationToken, Action?>? preparePending = null,
+        string? storageMarker = null, Action? ensureCanActivate = null, Action? saveSelection = null)
     {
         source = source.Trim();
         if (source.Length == 0) return InstallResult.Failed("Nothing to install.");
+        var createdFolder = false;
+        var createdLock = false;
+        var claimed = false;
+        var completed = false;
+        FileStream? installLock = null;
+        Action? discardPreparation = null;
         try
         {
             if (!IsRemote(source)) this.RequireExternalSource(source);
-            using var installLock = this.LockInstallation(automaticUpdate ? "automatic update" : null, cancel);
+            createdFolder = !Directory.Exists(this.configDirectory);
+            Directory.CreateDirectory(this.configDirectory);
+            createdLock = !File.Exists(Path.Combine(this.configDirectory, PackStorage.LockFile));
+            installLock = this.LockInstallation(automaticUpdate ? "automatic update" : null, cancel);
+            claimed = storageMarker is not null && PackStorage.ClaimFolder(this.configDirectory, storageMarker);
+            prepareForRestart |= saveSelection is not null;
             var destination = Path.Combine(this.configDirectory, prepareForRestart ? PendingFolder : InstalledFolder);
             var backup = Path.Combine(this.configDirectory, prepareForRestart ? PendingBackupFolder : BackupFolder);
             RecoverDirectory(destination, backup);
@@ -86,7 +125,11 @@ internal sealed class PackInstaller
                 {
                     result = this.Adopt(Path.GetFullPath(source));
                     if (!result.Success) return result;
-                    if (!prepareForRestart) return result;
+                    if (!prepareForRestart)
+                    {
+                        completed = true;
+                        return result;
+                    }
                     root = staging;
                     Directory.CreateDirectory(root);
                 }
@@ -118,7 +161,7 @@ internal sealed class PackInstaller
                 cancel.ThrowIfCancellationRequested();
                 if (prepareForRestart)
                 {
-                    preparePending?.Invoke(result.Path, custom ? result.Path : this.InstalledPath, result.Manifest!, cancel);
+                    discardPreparation = preparePending?.Invoke(result.Path, custom ? result.Path : this.InstalledPath, result.Manifest!, cancel);
                     cancel.ThrowIfCancellationRequested();
                     FileOperationDiagnostics.Run("write-pending-selection", "pending-pack", Path.Combine(root, PendingFile),
                         () => File.WriteAllText(Path.Combine(root, PendingFile),
@@ -126,12 +169,27 @@ internal sealed class PackInstaller
                 }
                 else DeleteFileIfPresent(Path.Combine(root, PendingFile));
                 this.ReplaceDirectory(root, destination, backup);
+                if (saveSelection is not null)
+                {
+                    try
+                    {
+                        var activated = this.ActivateLocked((_, _) => saveSelection(), cancel, ensureCanActivate)
+                            ?? throw new IOException("The prepared language pack is missing.");
+                        completed = activated.Success;
+                        return activated;
+                    }
+                    finally
+                    {
+                        if (!completed) TryRemove(() => DeleteIfPresent(destination));
+                    }
+                }
+                completed = true;
                 return InstallResult.Succeeded(custom ? result.Path : destination, result.Manifest!, !custom);
             }
             finally
             {
-                this.TryCleanup(staging);
-                if (IsRemote(source)) this.TryDeleteDownload();
+                TryRemove(() => DeleteIfPresent(staging));
+                if (IsRemote(source)) TryRemove(() => DeleteFileIfPresent(download));
             }
         }
         catch (OperationCanceledException)
@@ -143,8 +201,8 @@ internal sealed class PackInstaller
             var cause = error.GetBaseException();
             var space = (cause as PackInsufficientSpaceException)?.Status;
             var insufficientSpace = space is not null || cause.HResult is DiskFull or HandleDiskFull;
-            if (automaticUpdate && insufficientSpace)
-                this.log.Warning("Could not prepare the automatic language pack update. {Reason}", cause.Message);
+            if (insufficientSpace)
+                this.log.Warning("Could not prepare the language pack. {Reason}", cause.Message);
             else
                 this.log.Error(error, automaticUpdate ? "Could not prepare the automatic language pack update from {Source}."
                     : "Could not install the language pack from {Source}.", source);
@@ -155,6 +213,25 @@ internal sealed class PackInstaller
                 DiskSpace = space,
             };
         }
+        finally
+        {
+            if (!completed && discardPreparation is not null) TryRemove(discardPreparation);
+            if (!completed && claimed)
+                TryRemove(() =>
+                {
+                    // Keep the marker if Windows prevented cleanup so the installer can retry.
+                    var marker = Path.Combine(this.configDirectory, storageMarker!);
+                    if (Directory.EnumerateFileSystemEntries(this.configDirectory).All(entry =>
+                        string.Equals(entry, marker, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(entry, installLock!.Name, StringComparison.OrdinalIgnoreCase)))
+                        PackRetirement.DeleteEmptyFile(marker);
+                });
+            installLock?.Dispose();
+            if (!completed && createdLock && installLock is not null)
+                TryRemove(() => PackRetirement.DeleteEmptyFile(installLock.Name));
+            if (!completed && createdFolder)
+                TryRemove(() => Directory.Delete(this.configDirectory, recursive: false));
+        }
     }
 
     // Call only during game boot, before any resource hooks are installed.
@@ -163,53 +240,61 @@ internal sealed class PackInstaller
     {
         try
         {
-            var pending = Path.Combine(this.configDirectory, PendingFolder);
             var backup = Path.Combine(this.configDirectory, BackupFolder);
             var pendingBackup = Path.Combine(this.configDirectory, PendingBackupFolder);
             if (!Directory.Exists(backup) && !Directory.Exists(pendingBackup) && !this.HasPending)
                 return null;
 
             using var installLock = this.LockInstallation("pending pack activation", cancel);
-            cancel.ThrowIfCancellationRequested();
-            ensureCanActivate?.Invoke();
-            RecoverDirectory(this.InstalledPath, backup);
-            RecoverDirectory(pending, pendingBackup);
-            // An interrupted activation can leave its selection record in the installed folder.
-            var root = File.Exists(Path.Combine(pending, PendingFile)) ? pending : this.InstalledPath;
-            var selectionPath = Path.Combine(root, PendingFile);
-            if (!File.Exists(selectionPath)) return null;
-            var selection = JsonSerializer.Deserialize<PendingPack>(FileOperationDiagnostics.Run(
-                "read-pending-selection", "pending-pack", selectionPath, () => File.ReadAllText(selectionPath)))
-                ?? throw new InvalidDataException("Invalid pending pack selection.");
-            if (string.IsNullOrWhiteSpace(selection.Source))
-                throw new InvalidDataException("The pending pack has no source.");
-            if (selection.Folder is { } folder)
-            {
-                if (!Path.IsPathFullyQualified(folder))
-                    throw new InvalidDataException("The pending pack folder must be an absolute path.");
-                this.RequireExternalSource(folder);
-            }
-            var result = selection.Folder is { } custom ? this.Adopt(custom) : ValidateArchive(root);
-            if (!result.Success) return result;
-            var activePath = selection.Folder ?? this.InstalledPath;
-            void Apply()
-            {
-                applySelection(activePath, selection.Source);
-            }
-            if (selection.Folder is null && root != this.InstalledPath)
-                this.ReplaceDirectory(root, this.InstalledPath, backup, Apply);
-            else FileOperationDiagnostics.Run("activate-selection", "pack", activePath, Apply);
-            // Retain the selection record until configuration has been saved.
-            try { DeleteFileIfPresent(Path.Combine(selection.Folder is null ? this.InstalledPath : root, PendingFile)); }
-            catch (Exception error) { this.log.Warning(error, "Could not remove the completed pack selection."); }
-            if (root == pending) this.TryCleanup(pending);
-            return InstallResult.Succeeded(activePath, result.Manifest!, selection.Folder is null);
+            return this.ActivateLocked(applySelection, cancel, ensureCanActivate);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             this.log.Error(error, "Could not activate the pending language pack.");
             return InstallResult.Failed(error.Message);
         }
+    }
+
+    private InstallResult? ActivateLocked(Action<string, string> applySelection, CancellationToken cancel,
+        Action? ensureCanActivate)
+    {
+        var pending = Path.Combine(this.configDirectory, PendingFolder);
+        var backup = Path.Combine(this.configDirectory, BackupFolder);
+        var pendingBackup = Path.Combine(this.configDirectory, PendingBackupFolder);
+        cancel.ThrowIfCancellationRequested();
+        ensureCanActivate?.Invoke();
+        RecoverDirectory(this.InstalledPath, backup);
+        RecoverDirectory(pending, pendingBackup);
+        // An interrupted activation can leave its selection record in the installed folder.
+        var root = File.Exists(Path.Combine(pending, PendingFile)) ? pending : this.InstalledPath;
+        var selectionPath = Path.Combine(root, PendingFile);
+        if (!File.Exists(selectionPath)) return null;
+        var selection = JsonSerializer.Deserialize<PendingPack>(FileOperationDiagnostics.Run(
+            "read-pending-selection", "pending-pack", selectionPath, () => File.ReadAllText(selectionPath)))
+            ?? throw new InvalidDataException("Invalid pending pack selection.");
+        if (string.IsNullOrWhiteSpace(selection.Source))
+            throw new InvalidDataException("The pending pack has no source.");
+        if (selection.Folder is { } folder)
+        {
+            if (!Path.IsPathFullyQualified(folder))
+                throw new InvalidDataException("The pending pack folder must be an absolute path.");
+            this.RequireExternalSource(folder);
+        }
+        var result = selection.Folder is { } custom ? this.Adopt(custom) : ValidateArchive(root);
+        if (!result.Success) return result;
+        var activePath = selection.Folder ?? this.InstalledPath;
+        void Apply()
+        {
+            applySelection(activePath, selection.Source);
+        }
+        if (selection.Folder is null && root != this.InstalledPath)
+            this.ReplaceDirectory(root, this.InstalledPath, backup, Apply);
+        else FileOperationDiagnostics.Run("activate-selection", "pack", activePath, Apply);
+        // Retain the selection record until configuration has been saved.
+        try { DeleteFileIfPresent(Path.Combine(selection.Folder is null ? this.InstalledPath : root, PendingFile)); }
+        catch (Exception error) { this.log.Warning(error, "Could not remove the completed pack selection."); }
+        if (root == pending) this.TryCleanup(pending);
+        return InstallResult.Succeeded(activePath, result.Manifest!, selection.Folder is null);
     }
 
     private void RequireExternalSource(string source)
@@ -459,7 +544,7 @@ internal sealed class PackInstaller
     {
         const string operation = "acquire-install-lock";
         const string resource = "installation-lock";
-        var path = Path.Combine(this.configDirectory, "pack.install.lock");
+        var path = Path.Combine(this.configDirectory, PackStorage.LockFile);
         FileStream Open() => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
         try
@@ -506,10 +591,10 @@ internal sealed class PackInstaller
         else DeleteIfPresent(backup);
     }
 
-    private void TryDeleteDownload()
+    private static void TryRemove(Action remove)
     {
-        try { DeleteFileIfPresent(Path.Combine(this.configDirectory, DownloadFile)); }
-        catch (Exception error) { this.log.Warning(error, "Could not remove the pack download."); }
+        try { remove(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
     }
 
     private void TryCleanup(string directory)
