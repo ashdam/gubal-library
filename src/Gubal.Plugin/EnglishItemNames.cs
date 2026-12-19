@@ -113,6 +113,7 @@ internal sealed unsafe class EnglishItemNames : IDisposable
     }
 
     internal string OriginalName(uint rawId) => this.names.OriginalName(rawId);
+    internal string OriginalActionName(uint id, bool crafting) => this.names.OriginalActionName(id, crafting);
     internal bool AreNamesReady => this.names.IsReady;
 
     private void Prepare(AddonEvent _, AddonArgs args) => this.tooltip.Prepare((AddonItemDetail*)args.Addon.Address);
