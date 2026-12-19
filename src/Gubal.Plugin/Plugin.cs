@@ -37,6 +37,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PluginUi ui;
     private readonly EnglishItemNames englishItemNames;
     private readonly BilingualMarketSearch marketSearch;
+    private readonly BilingualActionCommands actionCommands;
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly bool waitedForPluginsAtBoot;
 
@@ -232,6 +233,13 @@ public sealed class Plugin : IDalamudPlugin
                     .Select(item => new MarketItem(item.RowId, item.Name.ExtractText(), this.englishItemNames.OriginalName(item.RowId))),
                 new DalamudGameSignatures(sigScanner), new DalamudGameHooks(interop), new DalamudGameLog(log),
                 () => this.englishItemNames.AreNamesReady);
+            this.actionCommands = new BilingualActionCommands(new DalamudGameHooks(interop),
+                () => data.GetExcelSheet<Lumina.Excel.Sheets.Action>()
+                    .Select(row => (this.englishItemNames.OriginalActionName(row.RowId, crafting: false), row.Name.ExtractText()))
+                    .Concat(data.GetExcelSheet<Lumina.Excel.Sheets.CraftAction>()
+                        .Select(row => (this.englishItemNames.OriginalActionName(row.RowId, crafting: true), row.Name.ExtractText()))),
+                () => this.redirector is not null && this.config.ServeLanguagePack && this.englishItemNames.AreNamesReady,
+                new DalamudGameLog(log));
 
             this.operations = new PackOperations(this.installer, this.config.PendingPackStorageFolder, framework, log,
                 data.GameData.DataPath.FullName, defaultStorage);
@@ -396,6 +404,7 @@ public sealed class Plugin : IDalamudPlugin
             this.dialogueCodex?.Dispose();
             this.issueReporter?.Dispose();
             this.marketSearch?.Dispose();
+            this.actionCommands?.Dispose();
             this.englishItemNames?.Dispose();
 
             this.configWindow?.DisposeDevPreview();
