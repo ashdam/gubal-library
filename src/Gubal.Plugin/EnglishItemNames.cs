@@ -10,6 +10,8 @@ using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel;
+using Lumina.Excel.Sheets;
 
 namespace GubalLibrary;
 
@@ -113,8 +115,61 @@ internal sealed unsafe class EnglishItemNames : IDisposable
     }
 
     internal string OriginalName(uint rawId) => this.names.OriginalName(rawId);
-    internal string OriginalActionName(uint id, bool crafting) => this.names.OriginalActionName(id, crafting);
     internal bool AreNamesReady => this.names.IsReady;
+
+    internal IEnumerable<CommandName> CommandNames(IDataManager data, CommandNameKind kind)
+    {
+        HashSet<uint>? blue = null;
+        HashSet<uint>? general = null;
+        return kind switch
+        {
+            CommandNameKind.Action => Actions(row => !row.IsPvP && (row.IsPlayerAction || GeneralActions().Contains(row.RowId)))
+                .Concat(Crafting()).Concat(Pairs<GeneralAction>(row => row.Name.ExtractText())),
+            CommandNameKind.Pvp => Actions(row => row.IsPvP),
+            CommandNameKind.Blue => Actions(row => BlueActions().Contains(row.RowId)),
+            CommandNameKind.Recast => Actions(row => row.IsPlayerAction || row.IsPvP).Concat(Crafting())
+                .Concat(Pairs<GeneralAction>(row => row.Name.ExtractText())),
+            CommandNameKind.General => Pairs<GeneralAction>(row => row.Name.ExtractText()),
+            CommandNameKind.Pet => Pairs<PetAction>(row => row.Name.ExtractText()),
+            CommandNameKind.Companion => Pairs<BuddyAction>(row => row.Name.ExtractText()),
+            CommandNameKind.Item => data.GetExcelSheet<Item>()
+                .Select(row => new CommandName(this.names.OriginalName(row.RowId), row.Name.ExtractText())),
+            CommandNameKind.Mount => Pairs<Mount>(row => row.Singular.ExtractText()),
+            CommandNameKind.Minion => Pairs<Companion>(row => row.Singular.ExtractText()),
+            CommandNameKind.Emote => Pairs<Emote>(row => row.Name.ExtractText()),
+            CommandNameKind.ClassJob => Pairs<ClassJob>(row => row.Name.ExtractText())
+                .Concat(Pairs<ClassJob>(row => row.Abbreviation.ExtractText())),
+            CommandNameKind.EnemySign => Pairs<Marker>(row => row.Name.ExtractText()),
+            CommandNameKind.Waymark => Pairs<FieldMarker>(row => row.Name.ExtractText()),
+            CommandNameKind.QuickChat => Pairs<QuickChat>(row => row.NameAction.ExtractText()),
+            _ => [],
+        };
+
+        IEnumerable<CommandName> Actions(Func<Lumina.Excel.Sheets.Action, bool> filter) =>
+            data.GetExcelSheet<Lumina.Excel.Sheets.Action>().Where(filter)
+                .Select(row => new CommandName(this.names.OriginalActionName(row.RowId, crafting: false),
+                    row.Name.ExtractText(), row.ClassJob.RowId));
+
+        IEnumerable<CommandName> Crafting() =>
+            data.GetExcelSheet<CraftAction>()
+                .Select(row => new CommandName(this.names.OriginalActionName(row.RowId, crafting: true),
+                    row.Name.ExtractText(), row.ClassJob.RowId));
+
+        HashSet<uint> BlueActions() => blue ??= data.GetExcelSheet<AozAction>()
+            .Select(row => row.Action.RowId).ToHashSet();
+
+        HashSet<uint> GeneralActions() => general ??= data.GetExcelSheet<GeneralAction>()
+            .Select(row => row.Action.RowId).Where(id => id != 0).ToHashSet();
+
+        IEnumerable<CommandName> Pairs<T>(Func<T, string> name) where T : struct, IExcelRow<T>
+        {
+            var original = this.names.Original.GetExcelSheet<T>(Lumina.Data.Language.English);
+            if (original is null) yield break;
+            foreach (var row in data.GetExcelSheet<T>())
+                if (original.GetRowOrDefault(row.RowId) is { } english)
+                    yield return new CommandName(name(english), name(row));
+        }
+    }
 
     private void Prepare(AddonEvent _, AddonArgs args) => this.tooltip.Prepare((AddonItemDetail*)args.Addon.Address);
     private void Restore(AddonEvent _, AddonArgs args) => this.tooltip.Restore();

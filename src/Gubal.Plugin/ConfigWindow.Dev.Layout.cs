@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.System.Memory;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -9,7 +10,7 @@ internal sealed partial class ConfigWindow
 {
     private sealed record NativeCounter(uint ComponentNodeId, uint ValueNodeId, int Value, ushort TimelineLabel);
     private sealed record NativeLayout(string UldName, uint NodeId, uint[] ImageNodeIds, ushort TimelineLabel,
-        uint? ContentNodeId, NativeCounter? Counter);
+        uint? ContentNodeId, NativeCounter? Counter, uint? ImageComponentNodeId, bool FitImage);
     private nint loadLayoutResources;
     private nint updateLayoutScale;
     private nint previewLayoutUnit;
@@ -87,16 +88,40 @@ internal sealed partial class ConfigWindow
                 var branch = unit->GetNodeById(layout.NodeId);
                 var content = unit->GetNodeById(layout.ContentNodeId ?? layout.NodeId);
                 if (unit->RootNode == null || branch == null || content == null
-                    || (layout.TimelineLabel != 0 && branch->Timeline == null)
                     || !IsLayoutDescendant(content, branch))
                     throw new InvalidDataException("The native layout does not contain the configured banner nodes.");
+                var componentNode = layout.ImageComponentNodeId is { } componentId ? unit->GetNodeById(componentId) : null;
+                if (layout.ImageComponentNodeId is not null && (componentNode == null || (int)componentNode->Type < 1000
+                    || !IsLayoutDescendant(componentNode, content) || layout.ImageNodeIds.Length != 1))
+                    throw new InvalidDataException("The native layout does not contain the configured image component.");
+                var animation = GetLayoutAnimationNode(unit, layout);
+                if (layout.TimelineLabel != 0 && (animation == null || animation->Timeline == null))
+                    throw new InvalidDataException("The native layout does not contain the configured animation.");
                 foreach (var imageId in layout.ImageNodeIds)
                 {
-                    var image = unit->GetImageNodeById(imageId);
-                    if (image == null || !IsLayoutDescendant(&image->AtkResNode, content))
+                    var image = GetLayoutImage(unit, layout, imageId);
+                    if (image == null || componentNode == null && !IsLayoutDescendant(&image->AtkResNode, content))
                         throw new InvalidDataException("The native layout does not contain the configured banner images.");
                     this.PrepareLayoutImage(image);
                     image->LoadIconTexture((uint)this.previewId, (int)this.previewData!.Language + 2);
+                    if (layout.FitImage) this.FitLayoutImage(image);
+                    if (componentNode != null)
+                    {
+                        var component = ((AtkComponentNode*)componentNode)->Component;
+                        foreach (var node in component->UldManager.Nodes)
+                        {
+                            var current = node.Value;
+                            if (current == null || !IsLayoutDescendant(&image->AtkResNode, current)) continue;
+                            current->ToggleVisibility(true);
+                            if (layout.TimelineLabel == 0)
+                            {
+                                current->DisableTimeline();
+                                if (current->Color.A == 0) current->SetAlpha(255);
+                            }
+                        }
+                        HideOtherLayoutNodes(&component->UldManager, &image->AtkResNode);
+                        component->UldManager.UpdateDrawNodeList();
+                    }
                 }
                 foreach (var node in unit->UldManager.Nodes)
                 {
@@ -105,14 +130,17 @@ internal sealed partial class ConfigWindow
                     if (IsLayoutDescendant(content, current))
                     {
                         current->ToggleVisibility(true);
-                        if ((current != branch || layout.TimelineLabel == 0) && IsLayoutDescendant(branch, current))
+                        if ((current != branch || layout.TimelineLabel == 0 || componentNode != null) && IsLayoutDescendant(branch, current))
                         {
                             current->DisableTimeline();
-                            if (layout.TimelineLabel == 0 && current->Color.A == 0)
+                            if ((layout.TimelineLabel == 0 || componentNode != null) && current->Color.A == 0)
                                 current->SetAlpha(255);
                         }
                     }
                 }
+                if (layout.TimelineLabel == 0)
+                    foreach (var imageId in layout.ImageNodeIds)
+                        GetLayoutImage(unit, layout, imageId)->DisableTimeline();
                 unit->Flags1A1 |= 1;
                 unit->LoadState = AtkUnitBaseLoadState.FullyLoaded;
                 unit->VisibilityState = AtkUnitBaseVisibilityState.Show | AtkUnitBaseVisibilityState.TransitionComplete;
@@ -125,8 +153,23 @@ internal sealed partial class ConfigWindow
             // Base vfunc 25 applies the widget's ULD alignment through the game's viewport rules.
             var align = (delegate* unmanaged<AtkUnitBase*, void>)(*(nint**)unit)[25];
             align(unit);
+            if (layout.UldName is "Emj" or "ImageSnipeTitle")
+            {
+                var viewport = ImGui.GetMainViewport().Size;
+                var root = unit->RootNode;
+                var fit = Math.Min(viewport.X / root->Width, viewport.Y / root->Height);
+                var fittedScale = Math.Min(unit->Scale, fit);
+                if (fittedScale > 0)
+                {
+                    // SetScale takes a multiplier of the game's layout scale.
+                    if (fittedScale < unit->Scale)
+                        unit->SetScale(fittedScale / unit->Scale, false);
+                    unit->SetPosition((short)((viewport.X - root->Width * fittedScale) / 2),
+                        (short)((viewport.Y - root->Height * fittedScale) / 2));
+                }
+            }
             foreach (var imageId in layout.ImageNodeIds)
-                if (!IsLayoutImageReady(unit->GetImageNodeById(imageId)))
+                if (!IsLayoutImageReady(GetLayoutImage(unit, layout, imageId)))
                 {
                     this.CheckLayoutLoadTimeout();
                     return;
@@ -134,9 +177,8 @@ internal sealed partial class ConfigWindow
             var now = Stopwatch.GetTimestamp();
             if (!this.previewLayoutPlaying)
             {
-                var branch = unit->GetNodeById(layout.NodeId);
                 if (layout.TimelineLabel != 0)
-                    branch->Timeline->PlayAnimation(AtkTimelineJumpBehavior.LoopForever, layout.TimelineLabel, 0, 0);
+                    GetLayoutAnimationNode(unit, layout)->Timeline->PlayAnimation(AtkTimelineJumpBehavior.LoopForever, layout.TimelineLabel, 0, 0);
                 if (layout.Counter is { } counter)
                     StartLayoutCounter(unit, unit->GetNodeById(layout.ContentNodeId ?? layout.NodeId), counter);
                 this.previewLayoutPlaying = true;
@@ -144,10 +186,20 @@ internal sealed partial class ConfigWindow
             }
             unit->Update((float)Math.Min(Stopwatch.GetElapsedTime(this.previewLayoutTick, now).TotalSeconds, 0.25));
             this.previewLayoutTick = now;
-            HideOtherLayoutNodes(unit, unit->GetNodeById(layout.ContentNodeId ?? layout.NodeId));
+            HideOtherLayoutNodes(&unit->UldManager, unit->GetNodeById(layout.ContentNodeId ?? layout.NodeId));
+            if (layout.TimelineLabel == 0)
+            {
+                if (layout.ImageComponentNodeId is { } componentId)
+                    ShowStaticLayoutPath(unit->GetNodeById(componentId));
+                foreach (var imageId in layout.ImageNodeIds)
+                    ShowStaticLayoutPath(&GetLayoutImage(unit, layout, imageId)->AtkResNode);
+            }
             this.PrepareSceneTextures(unit);
             if (!this.nativeSceneSeen.Contains(this.previewId))
-                throw new InvalidOperationException("The native layout texture could not be matched to the preview.");
+            {
+                this.CheckLayoutLoadTimeout();
+                return;
+            }
             unit->Draw();
         }
         catch (Exception error)
@@ -166,6 +218,48 @@ internal sealed partial class ConfigWindow
         for (var depth = 0; node != null && depth < 128; depth++, node = node->ParentNode)
             if (node == ancestor) return true;
         return false;
+    }
+
+    private static unsafe void ShowStaticLayoutPath(AtkResNode* node, int depth = 0)
+    {
+        if (node == null || depth >= 128) return;
+        ShowStaticLayoutPath(node->ParentNode, depth + 1);
+        node->IsDrawDisabled = false;
+        node->SetAlpha(255);
+        node->ToggleVisibility(true);
+        node->NodeFlags |= NodeFlags.Visible;
+    }
+
+    private static unsafe AtkImageNode* GetLayoutImage(AtkUnitBase* unit, NativeLayout layout, uint imageId)
+    {
+        if (layout.ImageComponentNodeId is not { } componentId) return unit->GetImageNodeById(imageId);
+        var node = unit->GetNodeById(componentId);
+        if (node == null || (int)node->Type < 1000) return null;
+        var component = ((AtkComponentNode*)node)->Component;
+        var image = component == null ? null : component->GetNodeById(imageId);
+        return image != null && image->Type == NodeType.Image ? (AtkImageNode*)image : null;
+    }
+
+    private static unsafe AtkResNode* GetLayoutAnimationNode(AtkUnitBase* unit, NativeLayout layout)
+    {
+        if (layout.ImageComponentNodeId is not { } componentId) return unit->GetNodeById(layout.NodeId);
+        var node = unit->GetNodeById(componentId);
+        if (node == null || (int)node->Type < 1000) return null;
+        var component = ((AtkComponentNode*)node)->Component;
+        return component == null ? null : component->GetNodeById(1);
+    }
+
+    private unsafe void FitLayoutImage(AtkImageNode* image)
+    {
+        if (!this.nativeSceneTextures.TryGetValue(this.previewId * 10 + 1, out var address)) return;
+        var texture = (FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture*)address;
+        if (texture->ActualWidth == 0 || texture->ActualHeight == 0) return;
+        var scale = Math.Min((float)image->Width / texture->ActualWidth, (float)image->Height / texture->ActualHeight);
+        var width = (ushort)Math.Max(1, Math.Round(texture->ActualWidth * scale));
+        var height = (ushort)Math.Max(1, Math.Round(texture->ActualHeight * scale));
+        image->SetPositionFloat(image->X + (image->Width - width) / 2f, image->Y + (image->Height - height) / 2f);
+        image->SetWidth(width);
+        image->SetHeight(height);
     }
 
     private static unsafe void StartLayoutCounter(AtkUnitBase* unit, AtkResNode* content, NativeCounter counter)
@@ -214,10 +308,10 @@ internal sealed partial class ConfigWindow
             throw new InvalidDataException("The native image has no texture slot.");
     }
 
-    private static unsafe void HideOtherLayoutNodes(AtkUnitBase* unit, AtkResNode* branch)
+    private static unsafe void HideOtherLayoutNodes(AtkUldManager* manager, AtkResNode* branch)
     {
         // Timelines can restore visibility. Isolate the banner after each native update.
-        foreach (var node in unit->UldManager.Nodes)
+        foreach (var node in manager->Nodes)
         {
             var current = node.Value;
             if (current == null) continue;

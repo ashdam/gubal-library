@@ -234,10 +234,9 @@ public sealed class Plugin : IDalamudPlugin
                 new DalamudGameSignatures(sigScanner), new DalamudGameHooks(interop), new DalamudGameLog(log),
                 () => this.englishItemNames.AreNamesReady);
             this.actionCommands = new BilingualActionCommands(new DalamudGameHooks(interop),
-                () => data.GetExcelSheet<Lumina.Excel.Sheets.Action>()
-                    .Select(row => (this.englishItemNames.OriginalActionName(row.RowId, crafting: false), row.Name.ExtractText()))
-                    .Concat(data.GetExcelSheet<Lumina.Excel.Sheets.CraftAction>()
-                        .Select(row => (this.englishItemNames.OriginalActionName(row.RowId, crafting: true), row.Name.ExtractText()))),
+                () => data.GetExcelSheet<Lumina.Excel.Sheets.TextCommand>(),
+                kind => this.englishItemNames.CommandNames(data, kind),
+                () => playerState.IsLoaded ? playerState.ClassJob.RowId : 0,
                 () => this.redirector is not null && this.config.ServeLanguagePack && this.englishItemNames.AreNamesReady,
                 new DalamudGameLog(log));
 
