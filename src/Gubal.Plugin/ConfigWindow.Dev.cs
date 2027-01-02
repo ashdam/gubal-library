@@ -41,6 +41,7 @@ internal sealed partial class ConfigWindow
     private readonly IGameGui? previewGui;
     private int previewId = 120052;
     private bool previewOriginal;
+    private bool previewTextureOnly;
     private readonly Func<bool>? canPreview;
     private bool previewRequested;
     private string previewFilter = string.Empty;
@@ -58,7 +59,7 @@ internal sealed partial class ConfigWindow
         string RelativePath = "", string OriginalName = "", PreviewScene? NativeScene = null, bool HasTranslation = false,
         bool KeepsOriginal = false);
 
-    private sealed record PreviewScene(uint CutScreenImageId = 0, uint ScreenImageId = 0, int Streak = 0, int ManeuverStreak = 0, uint TerritoryId = 0, uint CompanyId = 0, uint ImageId = 0, int DisplayType = 0, uint LocationImageId = 0, uint SourceTitleId = 0, int Mode = 0, int Index = 0, int[]? Images = null, int[]? RequestImages = null, bool KtgCountdown = false, NativeLayout? Layout = null, int StreakVariant = 0, int SoundEffect = -1, bool TextureSizePreview = false);
+    private sealed record PreviewScene(uint CutScreenImageId = 0, uint ScreenImageId = 0, int Streak = 0, int ManeuverStreak = 0, uint TerritoryId = 0, uint CompanyId = 0, uint ImageId = 0, int DisplayType = 0, uint LocationImageId = 0, uint SourceTitleId = 0, int Mode = 0, int Index = 0, int[]? Images = null, int[]? RequestImages = null, bool KtgCountdown = false, NativeLayout? Layout = null, int StreakVariant = 0, int SoundEffect = -1, bool TextureSizePreview = false, bool FallGuysResult = false, bool Equivalent = false);
     private sealed record SceneGeometry(nint Node, float X, float Y, ushort Width, ushort Height);
     private sealed record SceneTexture(nint Asset, AtkTexture Texture, nint Metadata, SceneGeometry? Geometry);
     private Task<Dictionary<int, IDalamudTextureWrap>>? previewSceneTextures;
@@ -68,6 +69,7 @@ internal sealed partial class ConfigWindow
     private nint showScreenImage;
     private nint showCutScreenImage;
     private nint showRawImage;
+    private nint showFallGuysResult;
     private readonly HashSet<int> nativeSceneSeen = [];
     private int[] requiredNativeImages = [];
 
@@ -85,6 +87,7 @@ internal sealed partial class ConfigWindow
         this.ConfigureSceneControl(scanner);
         this.ConfigureLayoutPreview(scanner);
         scanner.TryScanText("48 83 EC 38 44 8B D2 BA 02 00 00 00 41 83 F9 03", out this.showRawImage);
+        scanner.TryScanText("48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 81 EC 10 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 00 01 00 00 66 0F 6F 05", out this.showFallGuysResult);
         scanner.TryScanText("48 89 5C 24 08 57 48 83 EC 40 48 8B F9 8B DA 8B CA E8 ?? ?? ?? ?? 4C 8B C8 48 85 C0 75 0B 48 8B 5C 24 50 48 83 C4 40 5F C3 F6 05", out this.showScreenImage);
         scanner.TryScanText("48 89 5C 24 08 57 48 83 EC 40 48 8B F9 8B DA 8B CA E8 ?? ?? ?? ?? 4C 8B C8 48 85 C0 75 0B 48 8B 5C 24 50 48 83 C4 40 5F C3 0F BF 48 0A", out this.showCutScreenImage);
         lifecycle.RegisterListener(AddonEvent.PreDraw, this.PrepareDevPreview);
@@ -169,7 +172,17 @@ internal sealed partial class ConfigWindow
                     this.previewCatalogError = error.Message;
                 }
             }
-            var scenes = this.ReadNativeScenes();
+            Dictionary<int, PreviewScene> scenes;
+            try
+            {
+                scenes = this.ReadNativeScenes();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+            {
+                this.previewCatalogError = error.Message;
+                scenes = [];
+            }
             var pack = this.previewCatalogPath;
             this.previewCatalogLoad = Task.Run(() =>
             {
@@ -177,8 +190,8 @@ internal sealed partial class ConfigWindow
                 foreach (var label in names.Values.OrderBy(row => row.Id))
                 {
                     token.ThrowIfCancellationRequested();
+                    scenes.TryGetValue(label.Id, out var scene);
                     var translated = File.Exists(Path.Combine(pack, label.RelativePath));
-                    var scene = scenes.GetValueOrDefault(label.Id);
                     var original = label.OriginalName;
                     var translation = label.Name;
                     if (scene?.Layout?.Counter is { } counter)
@@ -195,7 +208,7 @@ internal sealed partial class ConfigWindow
             }, token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
-            or JsonException or KeyNotFoundException or InvalidOperationException or OverflowException or FormatException)
+            or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException or OverflowException or FormatException)
         {
             this.previewCatalogError = error.Message;
         }
@@ -226,7 +239,7 @@ internal sealed partial class ConfigWindow
         var row = this.previewBanners.FirstOrDefault(row => row.Id == this.previewId);
         if (row is null)
         {
-            this.previewCatalogError = $"Banner {this.previewId} was not found in the game.";
+            this.previewCatalogError = $"Banner {this.previewId} is not in the catalog.";
             return;
         }
         if (!this.previewOriginal && !row.HasTranslation)
@@ -234,32 +247,28 @@ internal sealed partial class ConfigWindow
             this.previewCatalogError = $"N/A: {row.Id} has no translation in the active language pack.";
             return;
         }
-        if (row.NativeScene is not { } scene)
-        {
-            this.previewCatalogError = $"The native presentation for {row.Id} has not been identified.";
-            return;
-        }
         this.previewCatalogError = null;
         this.previewCancellation = new CancellationTokenSource();
-        this.previewScene = scene;
+        this.previewScene = this.previewTextureOnly ? null : row.NativeScene;
         var paths = this.previewBanners.ToDictionary(banner => banner.Id, banner => banner.RelativePath);
-        this.previewSceneTextures = this.LoadSceneTextures(scene, paths, this.previewOriginal, this.previewCancellation.Token);
+        var images = this.previewScene is { } scene ? SceneImages(scene) : [row.Id];
+        this.previewSceneTextures = this.LoadSceneTextures(images, paths, this.previewOriginal, this.previewCancellation.Token);
         this.previewNeedsShow = true;
     }
 
     private async Task<Dictionary<int, IDalamudTextureWrap>> LoadSceneTextures(
-        PreviewScene scene, IReadOnlyDictionary<int, string> paths, bool original, CancellationToken token)
+        IReadOnlyList<int> images, IReadOnlyDictionary<int, string> paths, bool original, CancellationToken token)
     {
         var result = new Dictionary<int, IDalamudTextureWrap>();
         try
         {
-            foreach (var id in SceneImages(scene))
+            foreach (var id in images)
             foreach (var scale in new[] { 1, 2 })
             {
                 var normal = paths.GetValueOrDefault(id) ?? $"ui/icon/{id / 1000 * 1000:D6}/en/{id}.tex";
                 var relative = scale == 2 ? normal[..^4] + "_hr1.tex" : normal;
                 var native = await Task.Run(() => this.previewData!.GetFile<TexFile>(relative), token)
-                    ?? throw new FileNotFoundException("Native scene texture not found.", relative);
+                    ?? throw new FileNotFoundException("Banner texture not found.", relative);
                 var translated = Path.Combine(this.config.LanguagePackPath, relative);
                 if (!original && File.Exists(translated))
                 {
@@ -312,6 +321,15 @@ internal sealed partial class ConfigWindow
             this.BeginSceneRequest(mode, index, scene.RequestImages
                 ?? throw new InvalidDataException("Native request images are missing from the catalog."));
             if (scene.KtgCountdown) this.ShowKtgCountdown(scene);
+            else if (scene.FallGuysResult)
+            {
+                if (this.showFallGuysResult == 0) throw new InvalidOperationException("Native result function was not found.");
+                var module = (UIModuleInterface*)ui;
+                var atk = module->VirtualTable->GetRaptureAtkModule2(module);
+                if (atk == null) throw new InvalidOperationException("Native result module is unavailable.");
+                var show = (delegate* unmanaged<RaptureAtkModule*, uint, void>)this.showFallGuysResult;
+                show(atk, scene.ImageId);
+            }
             else if (scene.Streak != 0) ui->ShowStreak(scene.Streak, scene.StreakVariant);
             else if (scene.ManeuverStreak != 0) ui->ShowAddonKillStreakForManeuvers(scene.ManeuverStreak, scene.StreakVariant);
             else if (scene.CompanyId != 0) ui->ShowGrandCompanyRankUp(scene.CompanyId, 1, false);
@@ -470,7 +488,24 @@ internal sealed partial class ConfigWindow
             if (catalog.IsCompletedSuccessfully) this.previewBanners = catalog.Result;
             else if (catalog.IsFaulted) this.previewCatalogError = catalog.Exception!.GetBaseException().Message;
         }
-        if (this.previewNeedsShow && this.previewScene is not null) this.UpdateScenePreview();
+        if (!this.previewNeedsShow) return;
+        if (this.previewScene is not null) this.UpdateScenePreview();
+        else if (this.previewSceneTextures is { IsCompleted: true } texture)
+        {
+            this.previewNeedsShow = false;
+            if (!texture.IsCompletedSuccessfully)
+                this.previewCatalogError = texture.Exception?.GetBaseException().Message ?? "Texture loading was cancelled.";
+        }
+    }
+
+    private void DrawDirectBannerPreview()
+    {
+        if (this.previewScene is not null || this.previewSceneTextures is not { IsCompletedSuccessfully: true } task) return;
+        var standard = task.Result.Single(pair => pair.Key % 10 == 1).Value;
+        var display = task.Result.Single(pair => pair.Key % 10 == 2).Value;
+        var scale = Math.Clamp(ImGui.GetContentRegionAvail().X / standard.Width, 0.01f, 1f);
+        ImGui.TextUnformatted($"Texture preview ({standard.Width} x {standard.Height})");
+        ImGui.Image(display.Handle, new Vector2(standard.Width, standard.Height) * scale);
     }
 
     private unsafe void PrepareDevPreview(AddonEvent _, AddonArgs args)
@@ -512,11 +547,12 @@ internal sealed partial class ConfigWindow
         if (this.previewBackgroundStatus is { } backgroundStatus) ImGui.TextWrapped(backgroundStatus);
         ImGui.TextWrapped("Original textures come from the game. Translated textures come from the active language pack.");
         var selected = this.previewBanners.FirstOrDefault(row => row.Id == this.previewId);
-        ImGui.TextWrapped(selected?.NativeScene switch
+        ImGui.TextWrapped(this.previewTextureOnly ? "Texture preview at standard size." : selected?.NativeScene switch
         {
             { TextureSizePreview: true } => "In-game texture preview at standard size.",
+            { Equivalent: true } => "Native preview using an equivalent game layout.",
             not null => "Native scene: the game controls size, position, and animation.",
-            _ => "Native presentation has not been identified.",
+            _ => "Texture preview at standard size. Native presentation has not been identified.",
         });
         if (this.previewScene is not null)
             ImGui.TextWrapped(this.requiredNativeImages.Length > 0 && this.requiredNativeImages.All(this.nativeSceneSeen.Contains)
@@ -528,19 +564,21 @@ internal sealed partial class ConfigWindow
         if (this.previewCatalogLoad is { IsCompleted: false }) ImGui.TextUnformatted("Loading game catalog...");
         PluginUi.TextField("Search", ref this.previewFilter, 200);
         ImGui.InputInt("Texture ID", ref this.previewId);
-        using (ImRaii.Disabled(selected?.NativeScene is null))
+        PluginUi.Checkbox("Texture preview", ref this.previewTextureOnly);
+        using (ImRaii.Disabled(selected is null))
             if (PluginUi.Button("Show again")) this.previewRequested = true;
         ImGui.SameLine();
         if (PluginUi.Button("Stop preview")) this.ReleaseDevTexture();
         if (this.previewCatalogError != null) ImGui.TextWrapped(this.previewCatalogError);
         if (this.previewNeedsShow) ImGui.TextUnformatted("Loading texture...");
+        this.DrawDirectBannerPreview();
         using var list = ImRaii.Child("##devBanners");
         if (!list) return;
         using var table = ImRaii.Table("##devBannerComparison", 4,
             ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.RowBg);
         if (!table) return;
         ImGui.TableSetupColumn("ID", ImGuiTableColumnFlags.WidthFixed, 75);
-        ImGui.TableSetupColumn("Native presentation", ImGuiTableColumnFlags.WidthFixed, 155);
+        ImGui.TableSetupColumn("Preview type", ImGuiTableColumnFlags.WidthFixed, 155);
         ImGui.TableSetupColumn("Original");
         ImGui.TableSetupColumn("Translation");
         ImGui.TableHeadersRow();
@@ -549,17 +587,21 @@ internal sealed partial class ConfigWindow
             var label = $"{row.Id} {row.OriginalName} {row.Name}";
             if (this.previewFilter.Length > 0 && CultureInfo.InvariantCulture.CompareInfo.IndexOf(label,
                     this.previewFilter, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) < 0) continue;
-            ImGui.TableNextRow();
+            var original = string.IsNullOrWhiteSpace(row.OriginalName) ? "Uncataloged text" : row.OriginalName;
+            original = original.Replace(" / ", "\n", StringComparison.Ordinal);
+            var translation = row.Name.Replace(" / ", "\n", StringComparison.Ordinal);
+            var captionHeight = Math.Max(ImGui.CalcTextSize(original).Y, ImGui.CalcTextSize(translation).Y);
+            var captionSize = new Vector2(0, captionHeight);
+            ImGui.TableNextRow(ImGuiTableRowFlags.None, captionHeight);
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(row.Id.ToString());
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.NativeScene is not { } native ? "Unavailable"
+            ImGui.TextUnformatted(row.NativeScene is not { } native ? "Texture preview"
                 : native.TextureSizePreview ? "In-game texture preview"
+                : native.Equivalent ? "Native preview"
                 : native.Layout is { } layout ? $"ULD: {layout.UldName}" : $"ScreenInfo: {native.Mode}");
             ImGui.TableNextColumn();
-            using var unavailable = ImRaii.Disabled(row.NativeScene is null);
-            var original = string.IsNullOrWhiteSpace(row.OriginalName) ? "Uncataloged text" : row.OriginalName;
-            if (PluginUi.Selectable($"{original}##original{row.Id}", this.previewId == row.Id && this.previewOriginal, Vector2.Zero))
+            if (PluginUi.Selectable($"{original}##original{row.Id}", this.previewId == row.Id && this.previewOriginal, captionSize))
             {
                 this.previewId = row.Id;
                 this.previewOriginal = true;
@@ -568,7 +610,7 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextColumn();
             if (row.KeepsOriginal)
             {
-                if (PluginUi.Selectable($"Original retained##retained{row.Id}", this.previewId == row.Id && this.previewOriginal, Vector2.Zero))
+                if (PluginUi.Selectable($"Original retained##retained{row.Id}", this.previewId == row.Id && this.previewOriginal, captionSize))
                 {
                     this.previewId = row.Id;
                     this.previewOriginal = true;
@@ -581,7 +623,7 @@ internal sealed partial class ConfigWindow
                 ImGui.TextUnformatted("N/A");
                 continue;
             }
-            if (PluginUi.Selectable($"{row.Name}##translated{row.Id}", this.previewId == row.Id && !this.previewOriginal, Vector2.Zero))
+            if (PluginUi.Selectable($"{translation}##translated{row.Id}", this.previewId == row.Id && !this.previewOriginal, captionSize))
             {
                 this.previewId = row.Id;
                 this.previewOriginal = false;
